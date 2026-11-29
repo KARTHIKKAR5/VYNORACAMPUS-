@@ -67,7 +67,7 @@ router.get('/:id', authenticate, async (req, res) => {
 // PATCH /api/v1/users/me - Update profile
 router.patch('/me', requireAuth, async (req, res) => {
   try {
-    const { name, bio, interest, interests, skills, academicProfile, socialLinks, avatarUrl, privacy } = req.body;
+    const { name, bio, interest, interests, skills, academicProfile, socialLinks, avatarUrl, privacy, personalEmail } = req.body;
     const user = req.user;
 
     // Strict role escalation protection: ignore any attempts to change role/isVerified/isSuspended
@@ -107,6 +107,18 @@ router.patch('/me', requireAuth, async (req, res) => {
 
     if (avatarUrl && typeof avatarUrl === 'string') {
       user.avatarUrl = avatarUrl.trim();
+    }
+
+    if (personalEmail !== undefined) {
+      const cleanPersonalEmail = String(personalEmail).trim().toLowerCase();
+      if (cleanPersonalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanPersonalEmail)) {
+        return res.status(400).json({ error: 'Enter a valid personal email address.' });
+      }
+      if (cleanPersonalEmail === user.email) {
+        return res.status(400).json({ error: 'Personal email must be different from the university email.' });
+      }
+      user.personalEmail = cleanPersonalEmail || undefined;
+      user.personalEmailVerified = false;
     }
 
     if (privacy && typeof privacy === 'object') {

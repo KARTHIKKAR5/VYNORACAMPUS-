@@ -53,7 +53,7 @@ router.get('/', authenticate, async (req, res) => {
 
     const services = await CampusService.find(filter).sort({ block: 1, name: 1 });
     return res.json({ services, blocks: CAMPUS_BLOCKS });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch campus services.' });
   }
 });

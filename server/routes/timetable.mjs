@@ -1,10 +1,106 @@
 import express from 'express';
 import { Timetable } from '../models/Timetable.mjs';
+import { PersonalTimetable } from '../models/PersonalTimetable.mjs';
 import { authenticate, requireAuth } from '../middleware/auth.mjs';
 import { requireRole } from '../middleware/rbac.mjs';
 import { logAudit } from '../middleware/audit.mjs';
 
 const router = express.Router();
+
+const VALID_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+async function getPersonalTimetable(userId) {
+  let timetable = await PersonalTimetable.findOne({ userId });
+  if (!timetable) timetable = await PersonalTimetable.create({ userId, classes: [] });
+  return timetable;
+}
+
+router.get('/me', requireAuth, async (req, res) => {
+  const timetable = await getPersonalTimetable(req.user._id);
+  res.json({ classes: timetable.classes });
+});
+
+router.get('/me/weekly', requireAuth, async (req, res) => {
+  const timetable = await getPersonalTimetable(req.user._id);
+  res.json({ classes: timetable.classes });
+});
+
+router.get('/me/today', requireAuth, async (req, res) => {
+  const timetable = await getPersonalTimetable(req.user._id);
+  const day = getDayName();
+  res.json({ classes: timetable.classes.filter((entry) => entry.day === day) });
+});
+
+router.post('/me', requireAuth, async (req, res) => {
+  try {
+    const { day, subject, subjectCode = '', startTime, endTime, classroom = '', faculty = '', room } = req.body;
+    if (!VALID_DAYS.includes(day)) return res.status(400).json({ error: 'Invalid weekday.' });
+    if (!subject?.trim()) return res.status(400).json({ error: 'Subject is required.' });
+    if (!startTime || !endTime || endTime <= startTime) return res.status(400).json({ error: 'Invalid time range.' });
+
+    const timetable = await getPersonalTimetable(req.user._id);
+    const overlap = timetable.classes.some((entry) =>
+      entry.day === day && startTime < entry.endTime && endTime > entry.startTime
+    );
+    if (overlap) return res.status(409).json({ error: 'Class time overlaps another class.' });
+
+    timetable.classes.push({
+      day,
+      subject: subject.trim(),
+      subjectCode,
+      startTime,
+      endTime,
+      classroom: classroom || room || '',
+      faculty
+    });
+    await timetable.save();
+    return res.status(201).json({ class: timetable.classes[timetable.classes.length - 1] });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Unable to add class.' });
+  }
+});
+
+router.put('/me/:id', requireAuth, async (req, res) => {
+  try {
+    const timetable = await getPersonalTimetable(req.user._id);
+    const entry = timetable.classes.id(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Class not found.' });
+    const day = req.body.day || entry.day;
+    const subject = req.body.subject || entry.subject;
+    const startTime = req.body.startTime || entry.startTime;
+    const endTime = req.body.endTime || entry.endTime;
+    if (!VALID_DAYS.includes(day)) return res.status(400).json({ error: 'Invalid weekday.' });
+    if (!subject.trim()) return res.status(400).json({ error: 'Subject is required.' });
+    if (!startTime || !endTime || endTime <= startTime) return res.status(400).json({ error: 'Invalid time range.' });
+    const overlap = timetable.classes.some((item) =>
+      item._id.toString() !== entry._id.toString() &&
+      item.day === day &&
+      startTime < item.endTime &&
+      endTime > item.startTime
+    );
+    if (overlap) return res.status(409).json({ error: 'Class time overlaps another class.' });
+    entry.day = day;
+    entry.subject = subject.trim();
+    entry.subjectCode = req.body.subjectCode ?? entry.subjectCode;
+    entry.startTime = startTime;
+    entry.endTime = endTime;
+    entry.classroom = req.body.classroom ?? req.body.room ?? entry.classroom;
+    entry.faculty = req.body.faculty ?? entry.faculty;
+    await timetable.save();
+    return res.json({ class: entry });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Unable to update class.' });
+  }
+});
+
+router.delete('/me/:id', requireAuth, async (req, res) => {
+  const timetable = await getPersonalTimetable(req.user._id);
+  const entry = timetable.classes.id(req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Class not found.' });
+  entry.deleteOne();
+  await timetable.save();
+  res.json({ success: true });
+});
 
 const nowKolkata = () => new Date();
 const getDayName = (date = nowKolkata()) =>
@@ -148,7 +244,7 @@ router.get('/options', async (req, res) => {
       options: flatOptions,
       tree: sruxData
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to load timetable options from srux.in.' });
   }
 });
@@ -178,7 +274,7 @@ router.get('/week', authenticate, async (req, res) => {
       lastUpdated: timetable.lastUpdated,
       source: timetable.source || 'https://www.srux.in/timetable'
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to load weekly timetable.' });
   }
 });
@@ -209,7 +305,7 @@ router.get('/today', authenticate, async (req, res) => {
       day: currentDay,
       batch: timetable.sruBatchCode
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to load today schedule.' });
   }
 });
@@ -239,13 +335,13 @@ router.get('/current', authenticate, async (req, res) => {
       lastUpdated: timetable.lastUpdated,
       batch: timetable.sruBatchCode
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to calculate class status.' });
   }
 });
 
 // POST /api/v1/timetable/import-csv - Administrator CSV import
-router.post('/import-csv', requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+router.post('/import-csv', requireAuth, requireRole('ADMIN'), async (req, res) => {
   try {
     const { degree, program, year, batch, sruBatchCode, csvContent } = req.body;
     if (!program || !batch || !sruBatchCode || !csvContent) {

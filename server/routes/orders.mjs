@@ -1,8 +1,8 @@
 import express from 'express';
 import { Order } from '../models/Order.mjs';
+import { requireAuth } from '../middleware/auth.mjs';
 import { Product } from '../models/Product.mjs';
 import { Notification } from '../models/Notification.mjs';
-import { authenticate, requireAuth } from '../middleware/auth.mjs';
 import { logAudit } from '../middleware/audit.mjs';
 
 const router = express.Router();
@@ -106,7 +106,7 @@ router.get('/me', requireAuth, async (req, res) => {
       .sort({ createdAt: -1 });
 
     return res.json({ orders });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch user subscriptions.' });
   }
 });

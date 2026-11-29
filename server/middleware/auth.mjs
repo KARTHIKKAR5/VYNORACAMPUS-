@@ -1,34 +1,32 @@
-import { User } from '../models/User.mjs';
+import { Session } from '../models/Session.mjs';
+import { AccountRestriction } from '../models/AccountRestriction.mjs';
 
 export async function authenticate(req, res, next) {
   try {
     const cookieHeader = req.headers.cookie || '';
-    const token = cookieHeader.match(/(?:^|;\s*)vynora_session=([^;]+)/)?.[1]
-      || req.headers.authorization?.replace(/^Bearer\s+/, '')
-      || req.headers['x-vynora-user-id'];
+    const cookieToken = cookieHeader.match(/(?:^|;\s*)vynora_session=([^;]+)/)?.[1];
 
-    if (token) {
-      // Find user by id or token
-      let user = null;
-      if (token.startsWith('user_') || token.length === 24) {
-        user = await User.findById(token).catch(() => null);
-      }
-      if (!user) {
-        // Find by email or fallback to student Aarav
-        user = await User.findOne({ email: token }).catch(() => null);
-      }
-      if (user) {
-        if (user.isSuspended) {
-          return res.status(403).json({ error: `Account suspended: ${user.suspensionReason || 'Violation of campus community guidelines.'}` });
+    if (cookieToken) {
+      const crypto = await import('node:crypto');
+      const tokenHash = crypto.createHash('sha256').update(cookieToken).digest('hex');
+      const session = await Session.findOne({
+        tokenHash,
+        expiresAt: { $gt: new Date() }
+      }).populate('userId');
+      if (session?.userId) {
+        if (session.userId.isSuspended) {
+          return res.status(403).json({ error: `Account suspended: ${session.userId.suspensionReason || 'Violation of campus community guidelines.'}` });
         }
-        req.user = user;
+        req.user = session.userId;
         return next();
       }
+      req.user = null;
+      return next();
     }
 
     req.user = null;
     return next();
-  } catch (error) {
+  } catch {
     req.user = null;
     return next();
   }
@@ -41,5 +39,29 @@ export function requireAuth(req, res, next) {
   if (req.user.isSuspended) {
     return res.status(403).json({ error: 'Your account is suspended.' });
   }
+  next();
+}
+
+export async function requirePostingAccess(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
+  const restriction = await AccountRestriction.findOne({
+    userId: req.user._id,
+    level: 'POSTING_RESTRICTED',
+    status: 'ACTIVE',
+    $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }]
+  });
+  if (restriction) return res.status(403).json({ error: 'Posting is restricted on this account.', restriction: restriction.reason });
+  next();
+}
+
+export async function requireMessagingAccess(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
+  const restriction = await AccountRestriction.findOne({
+    userId: req.user._id,
+    level: 'MESSAGING_RESTRICTED',
+    status: 'ACTIVE',
+    $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }]
+  });
+  if (restriction) return res.status(403).json({ error: 'Messaging is restricted on this account.', restriction: restriction.reason });
   next();
 }

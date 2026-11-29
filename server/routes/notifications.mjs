@@ -1,6 +1,6 @@
 import express from 'express';
 import { Notification } from '../models/Notification.mjs';
-import { authenticate, requireAuth } from '../middleware/auth.mjs';
+import { requireAuth } from '../middleware/auth.mjs';
 
 const router = express.Router();
 
@@ -31,7 +31,7 @@ router.get('/', requireAuth, async (req, res) => {
     const unreadCount = notifications.filter((n) => !n.isRead).length;
 
     return res.json({ notifications, unreadCount });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch notifications.' });
   }
 });
@@ -46,7 +46,7 @@ router.patch('/:id/read', requireAuth, async (req, res) => {
     );
     if (!notif) return res.status(404).json({ error: 'Notification not found.' });
     return res.json({ notification: notif });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to update notification.' });
   }
 });
@@ -59,7 +59,7 @@ router.post('/read-all', requireAuth, async (req, res) => {
       { isRead: true, readAt: new Date() }
     );
     return res.json({ success: true, message: 'All notifications marked as read.' });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to clear notifications.' });
   }
 });

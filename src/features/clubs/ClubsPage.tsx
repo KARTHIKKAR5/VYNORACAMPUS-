@@ -155,8 +155,7 @@ export default function ClubsPage({ student }: { student?: any }) {
     student &&
     (selectedClub.clubHeadId?._id === student.id ||
       selectedClub.clubHeadId === student.id ||
-      student.role === 'ADMIN' ||
-      student.role === 'SUPER_ADMIN');
+      student.role === 'ADMIN');
 
   return (
     <section className="page">
@@ -170,7 +169,7 @@ export default function ClubsPage({ student }: { student?: any }) {
           <h1>Campus Clubs & Guilds</h1>
           <p>Official student bodies, technical guilds, and department societies recognized by the university.</p>
         </div>
-        {(student?.role === 'ADMIN' || student?.role === 'SUPER_ADMIN') && (
+        {student?.role === 'ADMIN' && (
           <button className="primary" onClick={() => setShowApplyModal(true)}>
             <Plus size={17} />
             Create College Club
@@ -302,7 +301,7 @@ export default function ClubsPage({ student }: { student?: any }) {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, margin: '10px 0 24px' }}>
               <div style={{ background: '#f5f6f0', padding: 12, borderRadius: 4 }}>
                 <small style={{ color: 'var(--muted)', font: '500 10px "DM Mono"', display: 'block' }}>STUDENT CLUB HEAD</small>
-                <b>{selectedClub.clubHeadId?.name || 'Nisha Raman'}</b>
+                <b>{selectedClub.clubHeadId?.name || 'Unassigned'}</b>
                 <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--muted)' }}>
                   {selectedClub.clubHeadId?.academicProfile?.program || 'Design Guild'}
                 </p>

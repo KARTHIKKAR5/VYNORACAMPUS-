@@ -14,7 +14,6 @@ const MAX_LOGIN_ATTEMPTS = 8;
 const readJson = async (file, fallback) => { try { return JSON.parse(await readFile(file, 'utf8')); } catch { return fallback; } };
 const writeJson = async (file, data) => { await mkdir(dataDir, { recursive: true }); await writeFile(file, `${JSON.stringify(data, null, 2)}\n`); };
 const hash = (password, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
-const safeAccount = ({ passwordHash, ...account }) => account;
 const normaliseEmail = (email) => String(email || '').trim().toLowerCase();
 
 const pruneExpired = () => {

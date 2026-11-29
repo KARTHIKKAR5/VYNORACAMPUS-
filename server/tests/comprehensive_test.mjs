@@ -77,9 +77,13 @@ async function run() {
   assert(dupReg.status === 409, `Duplicate registration rejected with HTTP 409 Conflict (${dupReg.data?.error})`);
 
   // Test 1.3: Duplicate Event Prevention
+  const adminLoginForEvent = await request('/auth/admin/login', {
+    method: 'POST',
+    body: { email: 'admin@vynora.edu', password: 'Admin@Vynora2026!' }
+  });
   const dupEvent = await request('/events', {
     method: 'POST',
-    headers: { 'x-vynora-user-id': 'admin@vynora.edu' },
+    headers: adminLoginForEvent.cookies?.[0] ? { Cookie: adminLoginForEvent.cookies[0] } : {},
     body: {
       title: 'Human-centred AI Workshop',
       venue: 'Lab 1205',
@@ -130,9 +134,14 @@ async function run() {
   console.log('\n--- 3. REQUIRED STUDENT PROFILE & ROLE ESCALATION PROTECTION ---');
 
   // Test 3.1: Profile update with structured interests, year, department
+  const studentRelogin = await request('/auth/login', {
+    method: 'POST',
+    body: { email: 'aarav.mehta@sru.edu.in', password: 'StudentPass123!' }
+  });
+  const activeStudentCookie = studentRelogin.cookies?.[0];
   const updateRes = await request('/users/me', {
     method: 'PATCH',
-    headers: { 'x-vynora-user-id': 'aarav.mehta@sru.edu.in' },
+    headers: activeStudentCookie ? { Cookie: activeStudentCookie } : {},
     body: {
       academicProfile: {
         university: 'SR University',
@@ -150,7 +159,7 @@ async function run() {
   // Test 3.2: Role Escalation Attack Prevention (student attempting to set role: "ADMIN")
   const hackRes = await request('/users/me', {
     method: 'PATCH',
-    headers: { 'x-vynora-user-id': 'aarav.mehta@sru.edu.in' },
+    headers: activeStudentCookie ? { Cookie: activeStudentCookie } : {},
     body: {
       role: 'ADMIN'
     }
@@ -194,13 +203,13 @@ async function run() {
 
   // Test 4.4: Ordinary user forbidden from admin metrics API
   const studentMetricsAttempt = await request('/admin/metrics', {
-    headers: { 'x-vynora-user-id': 'aarav.mehta@sru.edu.in' }
+    headers: activeStudentCookie ? { Cookie: activeStudentCookie } : {}
   });
   assert(studentMetricsAttempt.status === 403, 'Student strictly blocked from /admin/metrics with 403 Forbidden');
 
   // Test 4.5: Administrator authorized for admin metrics API
   const adminMetricsRes = await request('/admin/metrics', {
-    headers: { 'x-vynora-user-id': 'admin@vynora.edu' }
+    headers: validAdminLogin.cookies?.[0] ? { Cookie: validAdminLogin.cookies[0] } : {}
   });
   assert(adminMetricsRes.status === 200, 'Administrator authorized to access admin metrics');
   assert(typeof adminMetricsRes.data?.metrics?.totalUsers === 'number', `Total users counted in database: ${adminMetricsRes.data?.metrics?.totalUsers}`);

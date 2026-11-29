@@ -1,20 +1,25 @@
 import express from 'express';
 import { User } from '../models/User.mjs';
 import { Club } from '../models/Club.mjs';
+import { ClubMembership } from '../models/ClubMembership.mjs';
 import { Event } from '../models/Event.mjs';
 import { Announcement } from '../models/Announcement.mjs';
 import { Report } from '../models/Report.mjs';
 import { Order } from '../models/Order.mjs';
 import { AuditLog } from '../models/AuditLog.mjs';
 import { FeatureSetting } from '../models/FeatureSetting.mjs';
+import { EmailVerification } from '../models/EmailVerification.mjs';
+import crypto from 'node:crypto';
 import { requireAuth } from '../middleware/auth.mjs';
 import { requireRole } from '../middleware/rbac.mjs';
 import { logAudit } from '../middleware/audit.mjs';
+import { AccountRestriction } from '../models/AccountRestriction.mjs';
+import { sendEmail, clubHeadInvitationTemplate } from '../email-service.mjs';
 
 const router = express.Router();
 
-// Require ADMIN or SUPER_ADMIN for all routes in this file
-router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'));
+// Require ADMIN for all routes in this file
+router.use(requireAuth, requireRole('ADMIN'));
 
 // GET /api/v1/admin/metrics - Real aggregated metrics
 router.get('/metrics', async (req, res) => {
@@ -23,7 +28,6 @@ router.get('/metrics', async (req, res) => {
       totalUsers,
       totalStudents,
       totalClubHeads,
-      totalFaculty,
       totalClubs,
       pendingClubs,
       totalEvents,
@@ -35,7 +39,6 @@ router.get('/metrics', async (req, res) => {
       User.countDocuments(),
       User.countDocuments({ role: 'STUDENT' }),
       User.countDocuments({ role: 'CLUB_HEAD' }),
-      User.countDocuments({ role: 'FACULTY' }),
       Club.countDocuments({ status: 'APPROVED' }),
       Club.countDocuments({ status: 'PENDING' }),
       Event.countDocuments({ status: 'PUBLISHED' }),
@@ -56,7 +59,6 @@ router.get('/metrics', async (req, res) => {
         totalUsers,
         totalStudents,
         totalClubHeads,
-        totalFaculty,
         totalClubs,
         pendingClubs,
         totalEvents,
@@ -67,7 +69,7 @@ router.get('/metrics', async (req, res) => {
       },
       recentActivity: recentAuditLogs
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to calculate platform metrics.' });
   }
 });
@@ -97,7 +99,7 @@ router.get('/users', async (req, res) => {
 
     const total = await User.countDocuments(filter);
     return res.json({ users, total, page: Number(page) });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch users list.' });
   }
 });
@@ -109,13 +111,9 @@ router.patch('/users/:id', async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
     // Super Admin protection
-    if (user.role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Only Super Administrators can modify Super Admin accounts.' });
-    }
-
     const { role, isSuspended, suspensionReason } = req.body;
 
-    if (role && ['STUDENT', 'CLUB_HEAD', 'FACULTY', 'ADMIN'].includes(role)) {
+    if (role && ['STUDENT', 'CLUB_HEAD', 'ADMIN'].includes(role)) {
       user.role = role;
     }
 
@@ -151,7 +149,7 @@ router.get('/clubs', async (req, res) => {
       .sort({ createdAt: -1 });
 
     return res.json({ clubs });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch clubs.' });
   }
 });
@@ -180,7 +178,7 @@ router.patch('/clubs/:id/approve', async (req, res) => {
     });
 
     return res.json({ club, message: `${club.name} has been approved.` });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to approve club.' });
   }
 });
@@ -204,9 +202,49 @@ router.patch('/clubs/:id/reject', async (req, res) => {
     });
 
     return res.json({ club, message: `${club.name} application has been rejected.` });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to reject club.' });
   }
+});
+
+router.patch('/clubs/:id/status', async (req, res) => {
+  const club = await Club.findById(req.params.id);
+  if (!club) return res.status(404).json({ error: 'Club not found.' });
+  if (!['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED', 'ARCHIVED'].includes(req.body.status)) {
+    return res.status(400).json({ error: 'Invalid club status.' });
+  }
+  club.status = req.body.status;
+  await club.save();
+  await logAudit({
+    actor: req.user,
+    action: 'CLUB_STATUS_UPDATED',
+    targetType: 'CLUB',
+    targetId: club._id,
+    details: { status: club.status },
+    req
+  });
+  return res.json({ club });
+});
+
+router.patch('/clubs/:id/club-head', async (req, res) => {
+  const club = await Club.findById(req.params.id);
+  if (!club) return res.status(404).json({ error: 'Club not found.' });
+  const userId = req.body.userId || null;
+  if (userId) {
+    const head = await User.findOne({ _id: userId, role: 'CLUB_HEAD' });
+    if (!head) return res.status(404).json({ error: 'Club Head account not found.' });
+  }
+  club.clubHeadId = userId;
+  await club.save();
+  await logAudit({
+    actor: req.user,
+    action: userId ? 'CLUB_HEAD_ASSIGNED' : 'CLUB_HEAD_REMOVED',
+    targetType: 'CLUB',
+    targetId: club._id,
+    details: { userId },
+    req
+  });
+  return res.json({ club });
 });
 
 // GET /api/v1/admin/reports - Moderation report queue
@@ -219,7 +257,7 @@ router.get('/reports', async (req, res) => {
       .sort({ createdAt: -1 });
 
     return res.json({ reports });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch reports queue.' });
   }
 });
@@ -247,9 +285,28 @@ router.patch('/reports/:id', async (req, res) => {
     });
 
     return res.json({ report, message: 'Report updated.' });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to update report.' });
   }
+});
+
+router.patch('/events/:id/status', async (req, res) => {
+  const event = await Event.findById(req.params.id);
+  if (!event) return res.status(404).json({ error: 'Event not found.' });
+  if (!['PUBLISHED', 'CANCELLED', 'REMOVED'].includes(req.body.status)) {
+    return res.status(400).json({ error: 'Invalid event status.' });
+  }
+  event.status = req.body.status;
+  await event.save();
+  await logAudit({
+    actor: req.user,
+    action: 'EVENT_STATUS_UPDATED',
+    targetType: 'EVENT',
+    targetId: event._id,
+    details: { status: event.status, reason: req.body.reason },
+    req
+  });
+  return res.json({ event });
 });
 
 // GET /api/v1/admin/audit-logs - Immutable audit history
@@ -265,7 +322,7 @@ router.get('/audit-logs', async (req, res) => {
 
     const total = await AuditLog.countDocuments();
     return res.json({ logs, total, page: Number(page) });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch audit logs.' });
   }
 });
@@ -275,12 +332,192 @@ router.get('/settings', async (req, res) => {
   try {
     const settings = await FeatureSetting.find();
     return res.json({ settings });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch settings.' });
   }
 });
 
 // PATCH /api/v1/admin/settings
+router.post('/club-heads', async (req, res) => {
+  try {
+    const { fullName, email, clubId, status = 'PENDING_ACTIVATION' } = req.body;
+    if (!fullName?.trim() || !email?.trim()) {
+      return res.status(400).json({ error: 'Full name and official university email are required.' });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.endsWith('@sru.edu.in')) {
+      return res.status(400).json({ error: 'A verified SR University email is required.' });
+    }
+    if (!clubId) return res.status(400).json({ error: 'An assigned club is required.' });
+
+    const club = await Club.findById(clubId);
+    if (!club) return res.status(404).json({ error: 'Club not found.' });
+    if (await User.findOne({ email: cleanEmail })) {
+      return res.status(409).json({ error: 'A user account with this email already exists.' });
+    }
+
+    const user = await User.create({
+      name: fullName.trim(),
+      email: cleanEmail,
+      role: 'CLUB_HEAD',
+      isVerified: false,
+      isSuspended: status === 'SUSPENDED',
+      authProvider: 'local',
+      passwordHash: undefined,
+      profileCompleted: false
+    });
+    club.clubHeadId = user._id;
+    await club.save();
+    await ClubMembership.findOneAndUpdate(
+      { clubId: club._id, userId: user._id },
+      { clubId: club._id, userId: user._id, role: 'LEAD', status: 'ACTIVE' },
+      { upsert: true, new: true }
+    );
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await EmailVerification.deleteMany({ userId: user._id, usedAt: { $exists: false } });
+    await EmailVerification.create({
+      userId: user._id,
+      email: cleanEmail,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000)
+    });
+    const activationUrl = `${(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '')}/club-head/activate?token=${token}`;
+    let deliveryStatus;
+    try {
+      deliveryStatus = await sendEmail({
+        to: cleanEmail,
+        ...clubHeadInvitationTemplate({ name: fullName.trim(), activationUrl })
+      });
+    } catch (error) {
+      deliveryStatus = { provider: process.env.EMAIL_PROVIDER || 'console', status: 'FAILED', error: error.message };
+    }
+
+    await logAudit({
+      actor: req.user,
+      action: 'CLUB_HEAD_PROVISIONED',
+      targetType: 'USER',
+      targetId: user._id,
+      details: { clubId: club._id, clubName: club.name, status },
+      req
+    });
+
+    return res.status(201).json({
+      clubHead: user.toPublicProfile(true),
+      club,
+      invitation: {
+        expiresInMinutes: 1440,
+        delivery: deliveryStatus
+      },
+      activationToken: process.env.NODE_ENV === 'development' ? token : undefined
+    });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Unable to provision Club Head account.' });
+  }
+});
+
+router.post('/club-heads/:id/resend-invitation', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user || user.role !== 'CLUB_HEAD') return res.status(404).json({ error: 'Club Head not found.' });
+  await EmailVerification.updateMany({ userId: user._id, usedAt: { $exists: false } }, { revokedAt: new Date() });
+  const token = crypto.randomBytes(32).toString('hex');
+  await EmailVerification.create({
+    userId: user._id,
+    email: user.email,
+    tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+    expiresAt: new Date(Date.now() + 24 * 3600 * 1000)
+  });
+  const activationUrl = `${(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '')}/club-head/activate?token=${token}`;
+  let deliveryStatus;
+  try {
+    deliveryStatus = await sendEmail({
+      to: user.email,
+      ...clubHeadInvitationTemplate({ name: user.name, activationUrl })
+    });
+  } catch (error) {
+    deliveryStatus = { provider: process.env.EMAIL_PROVIDER || 'console', status: 'FAILED', error: error.message };
+  }
+  await logAudit({
+    actor: req.user,
+    action: 'CLUB_HEAD_INVITATION_RESENT',
+    targetType: 'USER',
+    targetId: user._id,
+    req
+  });
+  return res.json({
+    success: true,
+    delivery: deliveryStatus,
+    activationToken: process.env.NODE_ENV === 'development' ? token : undefined
+  });
+});
+
+router.post('/club-heads/:id/revoke-invitation', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user || user.role !== 'CLUB_HEAD') return res.status(404).json({ error: 'Club Head not found.' });
+  await EmailVerification.updateMany({ userId: user._id, usedAt: { $exists: false } }, { revokedAt: new Date() });
+  await logAudit({
+    actor: req.user,
+    action: 'CLUB_HEAD_INVITATION_REVOKED',
+    targetType: 'USER',
+    targetId: user._id,
+    req
+  });
+  return res.json({ success: true });
+});
+
+router.patch('/users/:id/restrict', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  const { level, reason, expiresAt, evidence = [] } = req.body;
+  const allowedLevels = ['WARNING_1', 'WARNING_2', 'FINAL_WARNING', 'POSTING_RESTRICTED', 'MESSAGING_RESTRICTED', 'TEMPORARY_SUSPENSION', 'PERMANENT_DEACTIVATION'];
+  if (!allowedLevels.includes(level) || !reason?.trim()) {
+    return res.status(400).json({ error: 'Valid restriction level and reason are required.' });
+  }
+  const expiration = expiresAt ? new Date(expiresAt) : undefined;
+  const restriction = await AccountRestriction.create({
+    userId: user._id,
+    administratorId: req.user._id,
+    level,
+    reason: reason.trim(),
+    evidence: Array.isArray(evidence) ? evidence : [],
+    expiresAt: expiration,
+    status: 'ACTIVE'
+  });
+  if (level === 'TEMPORARY_SUSPENSION' || level === 'PERMANENT_DEACTIVATION') {
+    user.isSuspended = true;
+  }
+  await user.save();
+  await logAudit({
+    actor: req.user,
+    action: 'ACCOUNT_RESTRICTED',
+    targetType: 'USER',
+    targetId: user._id,
+    details: { level, reason, expiresAt: expiration },
+    req
+  });
+  return res.json({ restriction, user: user.toPublicProfile(true) });
+});
+
+router.patch('/users/:id/restore', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  user.isSuspended = false;
+  await user.save();
+  await AccountRestriction.updateMany(
+    { userId: user._id, status: 'ACTIVE' },
+    { status: 'RESTORED', restoredAt: new Date(), restoredBy: req.user._id }
+  );
+  await logAudit({
+    actor: req.user,
+    action: 'ACCOUNT_RESTORED',
+    targetType: 'USER',
+    targetId: user._id,
+    req
+  });
+  return res.json({ user: user.toPublicProfile(true) });
+});
+
 router.patch('/settings', async (req, res) => {
   try {
     const { key, value, description } = req.body;
@@ -302,7 +539,7 @@ router.patch('/settings', async (req, res) => {
     });
 
     return res.json({ setting });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to update setting.' });
   }
 });

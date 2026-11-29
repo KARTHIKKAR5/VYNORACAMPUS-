@@ -133,7 +133,10 @@ async function run() {
   console.log('\n9. Admin Dashboard Metrics Verification');
   const adminMetrics = await request('/admin/metrics', {
     headers: {
-      'x-vynora-user-id': 'admin@vynora.edu'
+      Cookie: (await request('/auth/admin/login', {
+        method: 'POST',
+        body: { email: 'admin@vynora.edu', password: 'Admin@Vynora2026!' }
+      })).headers['set-cookie']?.[0]
     }
   });
   assert(adminMetrics.status === 200, 'Admin endpoint accessible with Admin credentials');
@@ -145,7 +148,7 @@ async function run() {
   console.log('\n10. Security & RBAC Protection');
   const studentAdminCheck = await request('/admin/metrics', {
     headers: {
-      'x-vynora-user-id': 'aarav.mehta@sru.edu.in' // STUDENT role
+      Cookie: cookie
     }
   });
   assert(studentAdminCheck.status === 403, 'RBAC strictly rejects non-admin users from admin dashboard (403 Forbidden)');

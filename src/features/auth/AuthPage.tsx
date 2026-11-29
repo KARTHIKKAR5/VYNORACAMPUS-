@@ -52,6 +52,7 @@ export default function AuthPage({ onAuth }: { onAuth: (student: StudentSession)
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [university, setUniversity] = useState('SR University');
@@ -212,6 +213,8 @@ export default function AuthPage({ onAuth }: { onAuth: (student: StudentSession)
       const payload = {
         name: name.trim(),
         email: email.trim(),
+        personalEmail: personalEmail.trim() || undefined,
+        confirmPassword: confirm,
         password,
         academicProfile: {
           university: university.trim(),
@@ -439,6 +442,24 @@ export default function AuthPage({ onAuth }: { onAuth: (student: StudentSession)
               />
             </label>
             {passwordField(password, setPassword, 'Password')}
+            <button
+              type="button"
+              className="text-button"
+              onClick={async () => {
+                if (!email.trim()) {
+                  setError('Enter your university email first.');
+                  return;
+                }
+                try {
+                  await authApi.forgotPassword(email.trim());
+                  setError('If an account exists, a password reset email has been sent.');
+                } catch (cause) {
+                  setError((cause as Error).message);
+                }
+              }}
+            >
+              Forgot password?
+            </button>
             {error && (
               <p className="auth-error" role="alert">
                 {error}
@@ -585,6 +606,21 @@ export default function AuthPage({ onAuth }: { onAuth: (student: StudentSession)
                 spellCheck="false"
                 placeholder="you@sru.edu.in"
                 required
+              />
+            </label>
+            <label>
+              Personal email <small>(optional recovery email)</small>
+              <input
+                type="email"
+                value={personalEmail}
+                onChange={(event) => {
+                  setPersonalEmail(event.target.value);
+                  clear();
+                }}
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck="false"
+                placeholder="you@gmail.com"
               />
             </label>
             <div className="two-fields">

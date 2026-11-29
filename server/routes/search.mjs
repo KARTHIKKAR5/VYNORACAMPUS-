@@ -73,7 +73,7 @@ router.get('/', authenticate, async (req, res) => {
         resources
       }
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Search operation failed.' });
   }
 });

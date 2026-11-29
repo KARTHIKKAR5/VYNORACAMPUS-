@@ -1,6 +1,6 @@
 import express from 'express';
 import { Report } from '../models/Report.mjs';
-import { authenticate, requireAuth } from '../middleware/auth.mjs';
+import { requireAuth } from '../middleware/auth.mjs';
 import { logAudit } from '../middleware/audit.mjs';
 
 const router = express.Router();

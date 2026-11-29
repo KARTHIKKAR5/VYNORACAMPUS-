@@ -5,17 +5,21 @@ const UserSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    personalEmail: { type: String, lowercase: true, trim: true, sparse: true, index: true },
+    universityEmailVerified: { type: Boolean, default: false, index: true },
+    personalEmailVerified: { type: Boolean, default: false },
+    requiresUniversityEmailVerification: { type: Boolean, default: false, index: true },
     passwordHash: { type: String, required: false },
     authProvider: { type: String, enum: ['local', 'google'], default: 'local' },
     googleId: { type: String, sparse: true, index: true },
     avatarUrl: { type: String, trim: true },
     role: {
       type: String,
-      enum: ['STUDENT', 'CLUB_HEAD', 'FACULTY', 'ADMIN', 'SUPER_ADMIN'],
+      enum: ['STUDENT', 'CLUB_HEAD', 'ADMIN'],
       default: 'STUDENT',
       index: true
     },
-    isVerified: { type: Boolean, default: true },
+    isVerified: { type: Boolean, default: false },
     isSuspended: { type: Boolean, default: false },
     suspensionReason: { type: String },
     avatarColor: { type: String, default: '#c3e1d2' },
