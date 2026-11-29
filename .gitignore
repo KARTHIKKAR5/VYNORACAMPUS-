@@ -1,7 +1,7 @@
 # Environment files
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Dependencies
 node_modules/
@@ -11,8 +11,18 @@ node_modules/
 # Production build outputs
 dist/
 build/
+coverage/
 uploads/
+uploads/private/
 *.tsbuildinfo
+*.log
+
+# Local data and credentials
+server/data/*.json
+*.pem
+*.key
+*.sqlite
+*.db
 
 
 # IDE & system
