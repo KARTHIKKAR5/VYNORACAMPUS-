@@ -1,143 +1,103 @@
 import express from 'express';
-import { StudentProfile } from '../models/StudentProfile.mjs';
-import { User } from '../models/User.mjs';
 import { requireAuth } from '../middleware/auth.mjs';
 import { Achievement } from '../models/Achievement.mjs';
-import { Connection } from '../models/Connection.mjs';
-import { UserBlock } from '../models/UserBlock.mjs';
+import { studentProfileService } from '../services/student-profile.service.mjs';
+import {
+  studentProfileIdParamsSchema,
+  studentProfileOnboardingSchema,
+  studentProfileUpdateSchema
+} from '../schemas/student-profile.schemas.mjs';
 
 const router = express.Router();
 
 router.post('/onboarding', requireAuth, async (req, res) => {
-  try {
-    const { fullName, university, branch, academicYear, batch, section, semester, introduction } = req.body;
-    if (!fullName?.trim()) return res.status(400).json({ error: 'Full name is required.' });
-
-    await StudentProfile.findOneAndUpdate(
-      { userId: req.user._id },
-      {
-        userId: req.user._id,
-        fullName: fullName.trim(),
-        university: university || 'SR University',
-        branch: branch || '',
-        academicYear: academicYear || '',
-        batch: batch || '',
-        section: section || '',
-        semester: semester || '',
-        introduction: introduction || ''
-      },
-      { upsert: true, new: true, runValidators: true }
-    );
-
-    await User.findByIdAndUpdate(req.user._id, {
-      name: fullName.trim(),
-      profileCompleted: true,
-      'academicProfile.university': university || 'SR University',
-      'academicProfile.department': branch || '',
-      'academicProfile.year': academicYear || '',
-      'academicProfile.batch': batch || '',
-      'academicProfile.section': section || '',
-      'academicProfile.semester': semester || ''
+  const parsed = studentProfileOnboardingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const hasNameIssue = parsed.error.issues.some((issue) => issue.path[0] === 'fullName');
+    return res.status(400).json({
+      error: hasNameIssue ? 'Full name is required.' : 'Invalid onboarding profile data.'
     });
-
-    return res.json({ onboardingCompleted: true });
-  } catch (error) {
-    return res.status(400).json({ error: error.message || 'Unable to complete onboarding.' });
   }
+
+  const result = await studentProfileService.completeOnboarding({
+    userId: req.user._id,
+    data: parsed.data
+  });
+  if (result.ok) return res.json(result.value);
+  if (result.code === 'unauthorized') {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  if (result.code === 'invalid_input') {
+    return res.status(400).json({ error: 'Invalid onboarding profile data.' });
+  }
+  return res.status(500).json({ error: 'Unable to complete onboarding.' });
 });
 
 router.get('/profile/me', requireAuth, async (req, res) => {
-  const profile = await StudentProfile.findOne({ userId: req.user._id });
-  const achievements = await Achievement.find({ userId: req.user._id }).sort({ date: -1 });
-  return res.json({ profile, achievements });
+  const result = await studentProfileService.getOwnProfile({
+    userId: req.user._id
+  });
+  if (result.ok) return res.json(result.value);
+  if (result.code === 'unauthorized') {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  return res.status(500).json({ error: 'Unable to fetch profile.' });
 });
 
 router.get('/profile/:id', requireAuth, async (req, res) => {
-  const target = await User.findById(req.params.id);
-  if (!target || target.isSuspended) return res.status(404).json({ error: 'Profile not found.' });
-  const profile = await StudentProfile.findOne({ userId: target._id });
-  if (!profile) return res.status(404).json({ error: 'Profile not found.' });
-  if (profile.visibility === 'SELF' && req.user._id.toString() !== target._id.toString()) {
+  const params = studentProfileIdParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    return res.status(400).json({ error: 'Invalid profile id.' });
+  }
+
+  const result = await studentProfileService.getProfileById({
+    actorId: req.user._id,
+    targetId: params.data.id
+  });
+  if (result.ok) return res.json(result.value);
+  if (result.code === 'unauthorized') {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  if (result.code === 'not_found') {
+    return res.status(404).json({ error: 'Profile not found.' });
+  }
+  if (result.code === 'private_profile') {
     return res.status(403).json({ error: 'This profile is private.' });
   }
-  if (profile.visibility === 'CONNECTIONS' && req.user._id.toString() !== target._id.toString()) {
-    const connected = await Connection.findOne({
-      status: 'ACCEPTED',
-      $or: [
-        { requesterId: req.user._id, recipientId: target._id },
-        { requesterId: target._id, recipientId: req.user._id }
-      ]
-    });
-    if (!connected) return res.status(403).json({ error: 'This profile is available only to connections.' });
+  if (result.code === 'connections_only') {
+    return res.status(403).json({ error: 'This profile is available only to connections.' });
   }
-  const blocked = await UserBlock.findOne({
-    $or: [
-      { blockerId: req.user._id, blockedId: target._id },
-      { blockerId: target._id, blockedId: req.user._id }
-    ]
-  });
-  if (blocked) return res.status(403).json({ error: 'This profile is unavailable.' });
-
-  const isOwner = req.user._id.toString() === target._id.toString();
-  const publicProfile = profile.toObject();
-  for (const [platform, value] of Object.entries(profile.socialVisibility || {})) {
-    if (!isOwner && value === 'CONNECTIONS') {
-      const connected = await Connection.findOne({
-        status: 'ACCEPTED',
-        $or: [
-          { requesterId: req.user._id, recipientId: target._id },
-          { requesterId: target._id, recipientId: req.user._id }
-        ]
-      });
-      if (!connected) publicProfile.socialLinks[platform] = '';
-    }
-    if (!isOwner && value === 'SELF') publicProfile.socialLinks[platform] = '';
+  if (result.code === 'unavailable') {
+    return res.status(403).json({ error: 'This profile is unavailable.' });
   }
-  delete publicProfile.userId;
-  const achievements = await Achievement.find({ userId: target._id, visibility: { $ne: 'SELF' } }).sort({ date: -1 });
-  return res.json({ profile: publicProfile, achievements, student: target.toPublicProfile(false) });
+  return res.status(500).json({ error: 'Unable to fetch profile.' });
 });
 
 router.patch('/profile/me', requireAuth, async (req, res) => {
-  try {
-    const allowed = [
-      'fullName', 'profilePhotoUrl', 'coverPhotoUrl', 'university', 'branch', 'academicYear',
-      'batch', 'section', 'semester', 'introduction', 'aboutMe', 'interests', 'personality',
-      'technicalSkills', 'careerGoals', 'socialLinks', 'socialVisibility', 'visibility'
-    ];
-    const update = { userId: req.user._id };
-    for (const key of allowed) {
-      if (req.body[key] !== undefined) update[key] = req.body[key];
+  const parsed = studentProfileUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue?.path[0] === 'socialLinks' && typeof issue.path[1] === 'string') {
+      return res.status(400).json({ error: `Invalid ${issue.path[1]} URL.` });
     }
-    if (Array.isArray(update.interests)) update.interests = update.interests.map((item) => String(item).trim()).filter(Boolean);
-    if (Array.isArray(update.personality)) update.personality = update.personality.map((item) => String(item).trim()).filter(Boolean);
-    if (Array.isArray(update.technicalSkills)) {
-      update.technicalSkills = update.technicalSkills
-        .map((skill) => ({ name: String(skill.name || '').trim(), proficiency: ['Beginner', 'Intermediate', 'Advanced'].includes(skill.proficiency) ? skill.proficiency : 'Beginner' }))
-        .filter((skill) => skill.name);
-    }
-    if (update.socialLinks) {
-      for (const [platform, url] of Object.entries(update.socialLinks)) {
-        const value = String(url || '').trim();
-        if (value && !/^https?:\/\/[^\s]+$/i.test(value)) {
-          return res.status(400).json({ error: `Invalid ${platform} URL.` });
-        }
-        update.socialLinks[platform] = value;
-      }
-    }
-    const profile = await StudentProfile.findOneAndUpdate(
-      { userId: req.user._id },
-      update,
-      { upsert: true, new: true, runValidators: true }
-    );
-    if (update.fullName) {
-      req.user.name = String(update.fullName).trim();
-      await req.user.save();
-    }
-    return res.json({ profile });
-  } catch (error) {
-    return res.status(400).json({ error: error.message || 'Unable to update profile.' });
+    return res.status(400).json({ error: 'Invalid profile data.' });
   }
+
+  const result = await studentProfileService.updateOwnProfile({
+    userId: req.user._id,
+    data: parsed.data
+  });
+  if (result.ok) return res.json({ profile: result.value });
+  if (result.code === 'unauthorized') {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  if (result.code === 'not_found') {
+    return res.status(404).json({ error: 'Profile not found.' });
+  }
+  if (result.code === 'invalid_input') {
+    return res.status(400).json({ error: 'Invalid profile data.' });
+  }
+  return res.status(500).json({ error: 'Unable to update profile.' });
 });
 
 router.post('/achievements', requireAuth, async (req, res) => {

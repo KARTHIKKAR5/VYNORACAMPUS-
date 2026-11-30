@@ -3,19 +3,14 @@ import { Conversation } from '../models/Conversation.mjs';
 import { Message } from '../models/Message.mjs';
 import { Session } from '../models/Session.mjs';
 import { UserBlock } from '../models/UserBlock.mjs';
+import { isOriginAllowed } from '../config/origin-policy.mjs';
 import { createHash } from 'node:crypto';
 
 export function setupSocketIO(httpServer) {
-  const allowedOrigins = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : [])
-  ];
   const io = new Server(httpServer, {
     cors: {
       origin: (origin, callback) => {
-        if (!process.env.NODE_ENV || process.env.NODE_ENV === 'development') return callback(null, true);
-        if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) return callback(null, true);
+        if (isOriginAllowed(origin)) return callback(null, true);
         return callback(new Error('Origin is not allowed'), false);
       },
       credentials: true
