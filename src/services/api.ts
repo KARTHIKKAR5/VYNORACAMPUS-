@@ -3,8 +3,8 @@
 export const getApiBase = (): string => {
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) return envUrl.replace(/\/$/, '');
-  if (typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app')) {
-    return 'https://vynoracampus-2.onrender.com/api/v1';
+  if (import.meta.env.PROD) {
+    throw new Error('VITE_API_URL must be configured for production.');
   }
   return '/api/v1';
 };

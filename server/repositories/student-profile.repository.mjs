@@ -63,6 +63,19 @@ function buildProfileUpdate(userId, updates) {
   return { $set: set };
 }
 
+async function withTransaction(model, operation) {
+  const session = await model.db.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await operation(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
 export function createStudentProfileRepository({
   achievementModel = Achievement,
   connectionModel = Connection,
@@ -143,77 +156,90 @@ export function createStudentProfileRepository({
       return plainDocuments(achievements);
     },
 
-    async upsertOnboardingProfile(userId, data) {
-      const profile = await studentProfileModel
-        .findOneAndUpdate(
-          { userId },
-          {
-            $set: {
-              userId,
-              fullName: data.fullName,
-              university: data.university,
-              branch: data.branch,
-              academicYear: data.academicYear,
-              batch: data.batch,
-              section: data.section,
-              semester: data.semester,
-              introduction: data.introduction
-            }
-          },
-          {
-            upsert: true,
-            new: true,
-            runValidators: true,
-            setDefaultsOnInsert: true
-          }
-        )
-        .exec();
-      return plainDocument(profile);
-    },
+    async completeOnboarding(userId, data) {
+      return withTransaction(studentProfileModel, async (session) => {
+        const user = await userModel
+          .findByIdAndUpdate(
+            userId,
+            {
+              $set: {
+                name: data.fullName,
+                profileCompleted: true,
+                'academicProfile.university': data.university,
+                'academicProfile.department': data.branch,
+                'academicProfile.year': data.academicYear,
+                'academicProfile.batch': data.batch,
+                'academicProfile.section': data.section,
+                'academicProfile.semester': data.semester
+              }
+            },
+            { runValidators: true, session }
+          )
+          .exec();
+        if (!user) return null;
 
-    async updateUserFromOnboarding(userId, data) {
-      const user = await userModel
-        .findByIdAndUpdate(
-          userId,
-          {
-            $set: {
-              name: data.fullName,
-              profileCompleted: true,
-              'academicProfile.university': data.university,
-              'academicProfile.department': data.branch,
-              'academicProfile.year': data.academicYear,
-              'academicProfile.batch': data.batch,
-              'academicProfile.section': data.section,
-              'academicProfile.semester': data.semester
+        const profile = await studentProfileModel
+          .findOneAndUpdate(
+            { userId },
+            {
+              $set: {
+                userId,
+                fullName: data.fullName,
+                university: data.university,
+                branch: data.branch,
+                academicYear: data.academicYear,
+                batch: data.batch,
+                section: data.section,
+                semester: data.semester,
+                introduction: data.introduction
+              }
+            },
+            {
+              upsert: true,
+              new: true,
+              runValidators: true,
+              setDefaultsOnInsert: true,
+              session
             }
-          },
-          { runValidators: true }
-        )
-        .exec();
-      return Boolean(user);
+          )
+          .exec();
+        if (!profile) throw new Error('Student profile upsert returned no document.');
+        return plainDocument(profile);
+      });
     },
 
     async updateProfileByUserId(userId, updates) {
-      const profile = await studentProfileModel
-        .findOneAndUpdate(
-          { userId },
-          buildProfileUpdate(userId, updates),
-          {
-            upsert: true,
-            new: true,
-            runValidators: true,
-            setDefaultsOnInsert: true
-          }
-        )
-        .exec();
-      return plainDocument(profile);
-    },
+      const updateProfile = (session) =>
+        studentProfileModel
+          .findOneAndUpdate(
+            { userId },
+            buildProfileUpdate(userId, updates),
+            {
+              upsert: true,
+              new: true,
+              runValidators: true,
+              setDefaultsOnInsert: true,
+              ...(session ? { session } : {})
+            }
+          )
+          .exec();
 
-    async updateUserName(userId, name) {
-      const user = await userModel
-        .findByIdAndUpdate(userId, { $set: { name } }, { runValidators: true })
-        .exec();
-      return Boolean(user);
+      if (!updates.fullName) return plainDocument(await updateProfile());
+
+      return withTransaction(studentProfileModel, async (session) => {
+        const user = await userModel
+          .findByIdAndUpdate(
+            userId,
+            { $set: { name: updates.fullName } },
+            { runValidators: true, session }
+          )
+          .exec();
+        if (!user) return null;
+
+        const profile = await updateProfile(session);
+        if (!profile) throw new Error('Student profile update returned no document.');
+        return plainDocument(profile);
+      });
     }
   };
 }

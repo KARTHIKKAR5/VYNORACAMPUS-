@@ -34,13 +34,8 @@ export function createStudentProfileService(repository = studentProfileRepositor
       if (!parsed.success) return failure('invalid_input');
 
       try {
-        const profile = await repository.upsertOnboardingProfile(ownerId, parsed.data);
+        const profile = await repository.completeOnboarding(ownerId, parsed.data);
         if (!profile) return failure('storage_error');
-        const userUpdated = await repository.updateUserFromOnboarding(
-          ownerId,
-          parsed.data
-        );
-        if (!userUpdated) return failure('storage_error');
         return { ok: true, value: { onboardingCompleted: true } };
       } catch (error) {
         return storageFailure('completeOnboarding', error);
@@ -149,12 +144,6 @@ export function createStudentProfileService(repository = studentProfileRepositor
       try {
         const profile = await repository.updateProfileByUserId(ownerId, parsed.data);
         if (!profile) return failure('not_found');
-        if (
-          parsed.data.fullName &&
-          !(await repository.updateUserName(ownerId, parsed.data.fullName))
-        ) {
-          return failure('storage_error');
-        }
         return { ok: true, value: profile };
       } catch (error) {
         return storageFailure('updateOwnProfile', error);

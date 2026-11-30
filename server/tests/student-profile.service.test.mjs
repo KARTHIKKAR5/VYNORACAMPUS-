@@ -18,13 +18,9 @@ const profile = {
 function createRepository(overrides = {}) {
   const calls = [];
   const repository = {
-    async upsertOnboardingProfile(userId, data) {
-      calls.push(['upsert-onboarding', userId, data]);
+    async completeOnboarding(userId, data) {
+      calls.push(['complete-onboarding', userId, data]);
       return profile;
-    },
-    async updateUserFromOnboarding(userId, data) {
-      calls.push(['update-user-onboarding', userId, data]);
-      return true;
     },
     async findProfileByUserId(userId) {
       calls.push(['find-profile', userId]);
@@ -57,10 +53,6 @@ function createRepository(overrides = {}) {
       calls.push(['update-profile', userId, updates]);
       return { ...profile, ...updates };
     },
-    async updateUserName(userId, name) {
-      calls.push(['update-name', userId, name]);
-      return true;
-    },
     ...overrides
   };
   return { repository, calls };
@@ -88,21 +80,7 @@ test('creates a profile through onboarding and scopes writes to the authenticate
   });
   assert.deepEqual(calls, [
     [
-      'upsert-onboarding',
-      ownerId,
-      {
-        fullName: 'Synthetic Student',
-        university: 'SR University',
-        branch: 'Computer Science',
-        academicYear: 'Third year',
-        batch: 'B1',
-        section: '',
-        semester: '',
-        introduction: ''
-      }
-    ],
-    [
-      'update-user-onboarding',
+      'complete-onboarding',
       ownerId,
       {
         fullName: 'Synthetic Student',
@@ -159,8 +137,7 @@ test('updates only permitted profile fields for the authenticated owner', async 
         fullName: 'Updated Synthetic Student',
         aboutMe: 'Synthetic profile update'
       }
-    ],
-    ['update-name', ownerId, 'Updated Synthetic Student']
+    ]
   ]);
 });
 

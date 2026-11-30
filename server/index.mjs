@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import { connectDB } from './config/db.mjs';
+import { isOriginAllowed } from './config/origin-policy.mjs';
 import { seedDatabase } from './seeds/seed.mjs';
 import { setupSocketIO } from './sockets/index.mjs';
 
@@ -45,21 +46,10 @@ const io = setupSocketIO(httpServer);
 app.set('io', io);
 
 // Middleware
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL.trim(), process.env.CLIENT_URL.trim().replace(/\/$/, '')] : [])
-];
-
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
-        return callback(null, true);
-      }
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
-        return callback(null, true);
-      }
+      if (isOriginAllowed(origin)) return callback(null, true);
       return callback(new Error('Origin is not allowed by CORS'), false);
     },
     credentials: true

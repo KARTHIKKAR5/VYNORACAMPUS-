@@ -4,13 +4,12 @@ let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    const socketUrl =
-      import.meta.env.VITE_SOCKET_URL ||
-      (typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app')
-        ? 'https://vynoracampus-2.onrender.com'
-        : '/');
+    const socketUrl = import.meta.env.VITE_SOCKET_URL;
+    if (!socketUrl && import.meta.env.PROD) {
+      throw new Error('VITE_SOCKET_URL must be configured for production.');
+    }
 
-    socket = io(socketUrl, {
+    socket = io(socketUrl || '/', {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
       withCredentials: true,

@@ -5,58 +5,66 @@ import {
 } from '../repositories/student-profile.repository.mjs';
 
 function createQuery(result) {
-  const calls = {};
-  const query = {
-    select(value) {
-      calls.select = value;
-      return this;
-    },
-    sort(value) {
-      calls.sort = value;
-      return this;
-    },
+  return {
     exec() {
       return Promise.resolve(result);
     }
   };
-  return { calls, query };
 }
 
-test('scopes profile reads and writes to authenticated user ids', async () => {
-  const ownerId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
-  const otherUserId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
-  const profileData = {
-    fullName: 'Synthetic Student',
-    university: 'Synthetic University',
-    branch: 'Synthetic Program',
-    academicYear: 'Year II',
-    batch: 'B1',
-    section: 'A',
-    semester: '2',
-    introduction: 'Synthetic introduction'
+function createSession() {
+  const calls = [];
+  const session = {
+    async withTransaction(operation) {
+      calls.push('withTransaction');
+      return operation();
+    },
+    async endSession() {
+      calls.push('endSession');
+    }
   };
+  return { calls, session };
+}
+
+const ownerId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const otherUserId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+const profileData = {
+  fullName: 'Synthetic Student',
+  university: 'Synthetic University',
+  branch: 'Synthetic Program',
+  academicYear: 'Year II',
+  batch: 'B1',
+  section: 'A',
+  semester: '2',
+  introduction: 'Synthetic introduction'
+};
+
+test('scopes profile reads and paired writes to the authenticated user', async () => {
   const profileDoc = { toObject: () => ({ ...profileData, userId: ownerId }) };
-  const profileQuery = createQuery(profileDoc);
-  const onboardingQuery = createQuery(profileDoc);
-  const updateQuery = createQuery(profileDoc);
-  const userQuery = createQuery({});
-  const userNameQuery = createQuery({});
-  const calls = { profileFilters: [], profileUpdates: [], userUpdates: [] };
+  const profileFilters = [];
+  const profileUpdates = [];
+  const userUpdates = [];
+  const { calls: transactionCalls, session } = createSession();
   const studentProfileModel = {
+    db: {
+      async startSession() {
+        return session;
+      }
+    },
     findOne(filter) {
-      calls.profileFilters.push(filter);
-      return profileQuery.query;
+      profileFilters.push(filter);
+      return createQuery(profileDoc);
     },
     findOneAndUpdate(filter, update, options) {
-      calls.profileFilters.push(filter);
-      calls.profileUpdates.push({ update, options });
-      return calls.profileFilters.length === 2 ? onboardingQuery.query : updateQuery.query;
+      profileFilters.push(filter);
+      profileUpdates.push({ update, options });
+      return createQuery(profileDoc);
     }
   };
   const userModel = {
     findByIdAndUpdate(userId, update, options) {
-      calls.userUpdates.push({ userId, update, options });
-      return calls.userUpdates.length === 1 ? userQuery.query : userNameQuery.query;
+      userUpdates.push({ userId, update, options });
+      return createQuery({ _id: userId });
     }
   };
   const repository = createStudentProfileRepository({
@@ -65,55 +73,102 @@ test('scopes profile reads and writes to authenticated user ids', async () => {
   });
 
   await repository.findProfileByUserId(ownerId);
-  await repository.upsertOnboardingProfile(ownerId, profileData);
+  await repository.completeOnboarding(ownerId, profileData);
   await repository.updateProfileByUserId(ownerId, {
     fullName: 'Updated Synthetic Student',
     aboutMe: 'Synthetic biography',
     userId: otherUserId
   });
-  await repository.updateUserFromOnboarding(ownerId, profileData);
-  await repository.updateUserName(ownerId, 'Updated Synthetic Student');
 
-  assert.deepEqual(calls.profileFilters, [
+  assert.deepEqual(profileFilters, [
     { userId: ownerId },
     { userId: ownerId },
     { userId: ownerId }
   ]);
-  assert.deepEqual(calls.profileUpdates[0].update.$set, {
+  assert.deepEqual(profileUpdates[0].update.$set, {
     userId: ownerId,
     ...profileData
   });
-  assert.deepEqual(calls.profileUpdates[0].options, {
-    upsert: true,
-    new: true,
-    runValidators: true,
-    setDefaultsOnInsert: true
-  });
-  assert.deepEqual(calls.profileUpdates[1].update.$set, {
+  assert.deepEqual(profileUpdates[1].update.$set, {
     userId: ownerId,
     fullName: 'Updated Synthetic Student',
     aboutMe: 'Synthetic biography'
   });
-  assert.deepEqual(calls.userUpdates[0], {
-    userId: ownerId,
-    update: {
-      $set: {
-        name: 'Synthetic Student',
-        profileCompleted: true,
-        'academicProfile.university': 'Synthetic University',
-        'academicProfile.department': 'Synthetic Program',
-        'academicProfile.year': 'Year II',
-        'academicProfile.batch': 'B1',
-        'academicProfile.section': 'A',
-        'academicProfile.semester': '2'
+  for (const { options } of profileUpdates) {
+    assert.equal(options.session, session);
+    assert.equal(options.upsert, true);
+    assert.equal(options.runValidators, true);
+  }
+  assert.deepEqual(userUpdates[0].update.$set, {
+    name: 'Synthetic Student',
+    profileCompleted: true,
+    'academicProfile.university': 'Synthetic University',
+    'academicProfile.department': 'Synthetic Program',
+    'academicProfile.year': 'Year II',
+    'academicProfile.batch': 'B1',
+    'academicProfile.section': 'A',
+    'academicProfile.semester': '2'
+  });
+  assert.deepEqual(userUpdates[1].update, {
+    $set: { name: 'Updated Synthetic Student' }
+  });
+  assert.equal(userUpdates[0].options.session, session);
+  assert.equal(userUpdates[1].options.session, session);
+  assert.equal(userUpdates[0].userId, ownerId);
+  assert.equal(userUpdates[1].userId, ownerId);
+  assert.deepEqual(transactionCalls, [
+    'withTransaction',
+    'endSession',
+    'withTransaction',
+    'endSession'
+  ]);
+});
+
+test('does not upsert a profile when the authenticated user is missing', async () => {
+  const { session } = createSession();
+  let profileWriteCalled = false;
+  const repository = createStudentProfileRepository({
+    studentProfileModel: {
+      db: { async startSession() { return session; } },
+      findOneAndUpdate() {
+        profileWriteCalled = true;
+        return createQuery({});
       }
     },
-    options: { runValidators: true }
+    userModel: {
+      findByIdAndUpdate() {
+        return createQuery(null);
+      }
+    }
   });
-  assert.deepEqual(calls.userUpdates[1], {
-    userId: ownerId,
-    update: { $set: { name: 'Updated Synthetic Student' } },
-    options: { runValidators: true }
+
+  assert.equal(await repository.completeOnboarding(ownerId, profileData), null);
+  assert.equal(profileWriteCalled, false);
+});
+
+test('ends the session and propagates a failed profile write', async () => {
+  const { calls: transactionCalls, session } = createSession();
+  const repository = createStudentProfileRepository({
+    studentProfileModel: {
+      db: { async startSession() { return session; } },
+      findOneAndUpdate() {
+        return {
+          exec() {
+            return Promise.reject(new Error('synthetic write failure'));
+          }
+        };
+      }
+    },
+    userModel: {
+      findByIdAndUpdate() {
+        return createQuery({ _id: ownerId });
+      }
+    }
   });
-  assert.notEqual(calls.profileFilters[2].userId, otherUserId);
+
+  await assert.rejects(
+    repository.completeOnboarding(ownerId, profileData),
+    /synthetic write failure/
+  );
+  assert.deepEqual(transactionCalls, ['withTransaction', 'endSession']);
 });
