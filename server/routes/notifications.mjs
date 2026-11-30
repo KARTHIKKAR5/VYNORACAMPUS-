@@ -52,9 +52,12 @@ router.patch('/:id/read', requireAuth, async (req, res) => {
     if (result.code === 'not_found') {
       return res.status(404).json({ error: 'Notification not found.' });
     }
-    return res.status(400).json({ error: 'Unable to update notification.' });
+    if (result.code === 'invalid_notification_id') {
+      return res.status(400).json({ error: 'Unable to update notification.' });
+    }
+    return res.status(500).json({ error: 'Unable to update notification.' });
   } catch {
-    return res.status(400).json({ error: 'Unable to update notification.' });
+    return res.status(500).json({ error: 'Unable to update notification.' });
   }
 });
 
@@ -68,11 +71,11 @@ router.post('/read-all', requireAuth, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required. Please sign in.' });
     }
     if (!result.ok) {
-      return res.status(400).json({ error: 'Unable to clear notifications.' });
+      return res.status(500).json({ error: 'Unable to clear notifications.' });
     }
     return res.json({ success: true, message: 'All notifications marked as read.' });
   } catch {
-    return res.status(400).json({ error: 'Unable to clear notifications.' });
+    return res.status(500).json({ error: 'Unable to clear notifications.' });
   }
 });
 
