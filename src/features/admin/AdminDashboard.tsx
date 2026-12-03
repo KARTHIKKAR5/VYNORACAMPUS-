@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { adminApi, timetableApi } from '../../services/api';
 
-type AdminTab = 'overview' | 'users' | 'clubs' | 'reports' | 'timetable' | 'settings' | 'audit';
+type AdminTab = 'overview' | 'users' | 'club-heads' | 'clubs' | 'reports' | 'timetable' | 'settings' | 'audit';
 
 export default function AdminDashboard({ onExit }: { onExit: () => void }) {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -45,6 +45,10 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
   // Clubs state
   const [pendingClubs, setPendingClubs] = useState<any[]>([]);
   const [clubsLoading, setClubsLoading] = useState(false);
+
+  const [clubHeadName, setClubHeadName] = useState('');
+  const [clubHeadEmail, setClubHeadEmail] = useState('');
+  const [clubHeadClubId, setClubHeadClubId] = useState('');
 
   // Reports state
   const [reports, setReports] = useState<any[]>([]);
@@ -139,7 +143,7 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
     try {
       if (tab === 'overview') await loadMetrics();
       else if (tab === 'users') await loadUsers();
-      else if (tab === 'clubs') await loadClubs();
+      else if (tab === 'clubs' || tab === 'club-heads') await loadClubs();
       else if (tab === 'reports') await loadReports();
       else if (tab === 'audit') await loadAuditLogs();
     } finally {
@@ -154,7 +158,7 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     if (tab === 'users') loadUsers();
-    else if (tab === 'clubs') loadClubs();
+    else if (tab === 'clubs' || tab === 'club-heads') loadClubs();
     else if (tab === 'reports') loadReports();
     else if (tab === 'audit') loadAuditLogs();
   }, [tab, userRoleFilter]);
@@ -398,6 +402,7 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
         {[
           { id: 'overview', label: 'Platform Overview', icon: TrendingUp },
           { id: 'users', label: 'User Management', icon: Users },
+          { id: 'club-heads', label: 'Club Head Accounts', icon: Building },
           { id: 'clubs', label: `Club Requests (${pendingClubs.filter((c) => c.status === 'PENDING').length})`, icon: Building },
           { id: 'reports', label: `Moderation Reports (${reports.filter((r) => r.status === 'PENDING').length})`, icon: Flag },
           { id: 'timetable', label: 'SRU Timetable CSV Import', icon: FileSpreadsheet },
@@ -594,7 +599,6 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
               <option value="All">All Roles</option>
               <option value="STUDENT">Student</option>
               <option value="CLUB_HEAD">Club Head</option>
-              <option value="FACULTY">Faculty</option>
               <option value="ADMIN">Admin</option>
             </select>
             <button
@@ -650,7 +654,6 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
                         >
                           <option value="STUDENT">STUDENT</option>
                           <option value="CLUB_HEAD">CLUB_HEAD</option>
-                          <option value="FACULTY">FACULTY</option>
                           <option value="ADMIN">ADMIN</option>
                         </select>
                       </td>
@@ -694,6 +697,48 @@ export default function AdminDashboard({ onExit }: { onExit: () => void }) {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* CLUB HEAD ACCOUNT PROVISIONING */}
+      {tab === 'club-heads' && (
+        <div style={{ background: '#faf9f4', border: '1px solid var(--line)', borderRadius: 6, padding: 20 }}>
+          <h2 style={{ marginTop: 0 }}>Create Club Head Account</h2>
+          <p style={{ color: 'var(--muted)' }}>Provision a secure, unactivated account and assign one existing club.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
+            <input value={clubHeadName} onChange={(e) => setClubHeadName(e.target.value)} placeholder="Full name" />
+            <input value={clubHeadEmail} onChange={(e) => setClubHeadEmail(e.target.value)} placeholder="Official university email" type="email" />
+            <select value={clubHeadClubId} onChange={(e) => setClubHeadClubId(e.target.value)}>
+              <option value="">Select assigned club</option>
+              {pendingClubs.map((club) => <option key={club._id} value={club._id}>{club.name}</option>)}
+            </select>
+          </div>
+          <button
+            className="primary"
+            style={{ marginTop: 12 }}
+            onClick={async () => {
+              if (!clubHeadName.trim() || !clubHeadEmail.trim() || !clubHeadClubId) {
+                setErrorNotice('Name, university email, and assigned club are required.');
+                return;
+              }
+              try {
+                const result = await adminApi.provisionClubHead({
+                  fullName: clubHeadName,
+                  email: clubHeadEmail,
+                  clubId: clubHeadClubId
+                });
+                setNotice(`Club Head account created for ${result.clubHead.name}. Invitation delivery: ${result.invitation.delivery}`);
+                setClubHeadName('');
+                setClubHeadEmail('');
+                setClubHeadClubId('');
+                await loadClubs();
+              } catch (err: any) {
+                setErrorNotice(err.message || 'Unable to create Club Head account.');
+              }
+            }}
+          >
+            Create Club Head
+          </button>
         </div>
       )}
 

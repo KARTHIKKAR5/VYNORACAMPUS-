@@ -78,6 +78,33 @@ export const authApi = {
     request<{ ok: boolean; message: string }>('/auth/logout', {
       method: 'POST'
     }),
+  logoutAll: () =>
+    request<{ ok: boolean; message: string }>('/auth/logout-all', { method: 'POST' }),
+  verifyEmail: (token: string) =>
+    request<{ success: boolean; message: string }>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token })
+    }),
+  resendVerification: (email: string) =>
+    request<{ success: boolean; message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    }),
+  forgotPassword: (email: string) =>
+    request<{ success: boolean; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    }),
+  resetPassword: (token: string, password: string, confirmPassword: string) =>
+    request<{ success: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password, confirmPassword })
+    }),
+  activateClubHead: (token: string, password: string) =>
+    request<{ student: any }>('/auth/club-head/activate', {
+      method: 'POST',
+      body: JSON.stringify({ token, password })
+    }),
   academicOptions: () =>
     request<{ years: string[]; departments: string[]; interests: string[]; options: any[] }>('/auth/academic-options')
 };
@@ -321,8 +348,112 @@ export const searchApi = {
   global: (q: string) => request<{ query: string; results: any }>(`/search?q=${encodeURIComponent(q)}`)
 };
 
+export const profileApi = {
+  me: () => request<{ profile: any; achievements: any[] }>('/students/profile/me'),
+  get: (id: string) => request<{ profile: any; achievements: any[]; student: any }>(`/students/profile/${id}`),
+  update: (updates: any) => request<{ profile: any }>('/students/profile/me', {
+    method: 'PATCH',
+    body: JSON.stringify(updates)
+  }),
+  createAchievement: (payload: any) => request<{ achievement: any }>('/students/achievements', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }),
+  updateAchievement: (id: string, payload: any) => request<{ achievement: any }>(`/students/achievements/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  }),
+  deleteAchievement: (id: string) => request<{ success: boolean }>(`/students/achievements/${id}`, { method: 'DELETE' })
+};
+
+export const taskApi = {
+  list: () => request<{ tasks: any[]; summary: any }>('/tasks'),
+  create: (payload: any) => request<{ task: any }>('/tasks', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }),
+  update: (id: string, payload: any) => request<{ task: any }>(`/tasks/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  }),
+  reopen: (id: string) => request<{ task: any }>(`/tasks/${id}/reopen`, { method: 'POST' }),
+  delete: (id: string) => request<{ success: boolean }>(`/tasks/${id}`, { method: 'DELETE' })
+};
+
+export const leetCodeApi = {
+  me: () => request<{ profile: any }>('/leetcode/me'),
+  connect: (username: string) => request<{ profile: any }>('/leetcode/connect', {
+    method: 'POST',
+    body: JSON.stringify({ username })
+  }),
+  disconnect: () => request<{ success: boolean }>('/leetcode/me', { method: 'DELETE' })
+};
+
+export const gitaApi = {
+  today: () => request<{ quote: any; platformDate?: string }>('/gita/today')
+};
+
+export const dashboardApi = {
+  get: () => request<any>('/dashboard')
+};
+
+export const clubHeadApi = {
+  dashboard: () => request<{ club: any; members: any[]; announcements: any[]; events: any[] }>('/club-head/dashboard'),
+  updateClub: (updates: any) =>
+    request<{ club: any }>('/club-head/club', { method: 'PATCH', body: JSON.stringify(updates) }),
+  updateMember: (membershipId: string, status: 'ACTIVE' | 'PENDING' | 'LEFT') =>
+    request<{ membership: any }>(`/club-head/members/${membershipId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status })
+    }),
+  createAnnouncement: (payload: any) =>
+    request<{ announcement: any }>('/club-head/announcements', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateAnnouncement: (id: string, payload: any) =>
+    request<{ announcement: any }>(`/club-head/announcements/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  deleteAnnouncement: (id: string) =>
+    request<{ success: boolean }>(`/club-head/announcements/${id}`, { method: 'DELETE' }),
+  createEvent: (payload: any) =>
+    request<{ event: any }>('/club-head/events', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateEvent: (id: string, payload: any) =>
+    request<{ event: any }>(`/club-head/events/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  cancelEvent: (id: string) =>
+    request<{ event: any }>(`/club-head/events/${id}/cancel`, { method: 'POST' }),
+  registrations: (id: string) =>
+    request<{ registrations: any[] }>(`/club-head/events/${id}/registrations`),
+  cancelRegistration: (eventId: string, registrationId: string) =>
+    request<{ success: boolean }>(`/club-head/events/${eventId}/registrations/${registrationId}`, { method: 'DELETE' })
+};
+
 export const adminApi = {
   getMetrics: () => request<{ metrics: any; recentActivity: any[] }>('/admin/metrics'),
+  provisionClubHead: (payload: any) =>
+    request<{ clubHead: any; club: any; invitation: any }>('/admin/club-heads', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  resendClubHeadInvitation: (id: string) =>
+    request<{ success: boolean }>(`/admin/club-heads/${id}/resend-invitation`, { method: 'POST' }),
+  revokeClubHeadInvitation: (id: string) =>
+    request<{ success: boolean }>(`/admin/club-heads/${id}/revoke-invitation`, { method: 'POST' }),
+  restrictUser: (id: string, payload: any) =>
+    request<{ restriction: any }>('/admin/users/' + id + '/restrict', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  restoreUser: (id: string) =>
+    request<{ user: any }>(`/admin/users/${id}/restore`, { method: 'PATCH' }),
   getUsers: (params: { role?: string; isSuspended?: boolean; q?: string; page?: number } = {}) => {
     const sp = new URLSearchParams();
     if (params.role) sp.set('role', params.role);

@@ -35,7 +35,7 @@ router.get('/', authenticate, async (req, res) => {
     }));
 
     return res.json({ events: payload });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch events.' });
   }
 });
@@ -58,7 +58,7 @@ router.get('/:id', authenticate, async (req, res) => {
     }
 
     return res.json({ event, isRegistered });
-  } catch (error) {
+  } catch {
     return res.status(404).json({ error: 'Event not found.' });
   }
 });
@@ -77,7 +77,7 @@ router.post('/', requireAuth, async (req, res) => {
       if (!club) return res.status(404).json({ error: 'Club not found.' });
 
       const isClubHead = club.clubHeadId && club.clubHeadId.equals(req.user._id);
-      const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      const isAdmin = req.user.role === 'ADMIN';
       if (!isClubHead && !isAdmin) {
         return res.status(403).json({ error: 'Only authorized club heads or administrators can create events for this club.' });
       }
@@ -189,7 +189,7 @@ router.delete('/:id/register', requireAuth, async (req, res) => {
     }
 
     return res.json({ success: true, message: 'Registration cancelled.', registeredCount: event.registeredCount });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to cancel registration.' });
   }
 });

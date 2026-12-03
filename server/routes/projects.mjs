@@ -25,7 +25,7 @@ router.get('/', authenticate, async (req, res) => {
 
     const projects = await Project.find(filter).sort({ createdAt: -1 });
     return res.json({ projects });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch projects.' });
   }
 });
@@ -43,7 +43,7 @@ router.get('/:id', authenticate, async (req, res) => {
     }
 
     return res.json({ project, pendingRequests });
-  } catch (error) {
+  } catch {
     return res.status(404).json({ error: 'Project not found.' });
   }
 });
@@ -149,7 +149,7 @@ router.post('/:id/accept-request', requireAuth, async (req, res) => {
     }).catch(() => {});
 
     return res.json({ success: true, project });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to accept request.' });
   }
 });

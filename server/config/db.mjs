@@ -2,7 +2,6 @@ import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const MONGODB_URI=replace-with-your-mongodb-connection-string || 'mongodb://127.0.0.1:27017/vynora';
 
 let isConnected = false;
 

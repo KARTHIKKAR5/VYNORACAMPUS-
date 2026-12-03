@@ -26,13 +26,19 @@ import ordersRouter from './routes/orders.mjs';
 import reportsRouter from './routes/reports.mjs';
 import adminRouter from './routes/admin.mjs';
 import searchRouter from './routes/search.mjs';
+import studentsRouter from './routes/students.mjs';
+import connectionsRouter from './routes/connections.mjs';
+import clubHeadRouter from './routes/club-head.mjs';
+import dailyTasksRouter from './routes/daily-tasks.mjs';
+import leetCodeRouter from './routes/leetcode.mjs';
+import dailyQuotesRouter from './routes/daily-quotes.mjs';
+import dashboardRouter from './routes/dashboard.mjs';
 import { authenticate } from './middleware/auth.mjs';
 
 dotenv.config();
 
 const app = express();
 const httpServer = http.createServer(app);
-const PORT = process.env.PORT || 8787;
 
 // Setup Socket.IO
 const io = setupSocketIO(httpServer);
@@ -48,14 +54,27 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
+      if (!process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+        return callback(null, true);
+      }
       if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
         return callback(null, true);
       }
-      return callback(null, true);
+      return callback(new Error('Origin is not allowed by CORS'), false);
     },
     credentials: true
   })
 );
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Vynora-CSRF', 'required');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
@@ -70,6 +89,14 @@ app.get(['/', '/health', '/api/health', '/api/v1/health'], (req, res) => {
     timestamp: new Date().toISOString(),
     version: '1.0.0',
     platform: 'Vynora Campus+ API'
+  });
+});
+
+app.get(['/ready', '/api/ready'], (req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1;
+  res.status(databaseReady ? 200 : 503).json({
+    status: databaseReady ? 'ready' : 'not_ready',
+    database: databaseReady ? 'connected' : 'unavailable'
   });
 });
 
@@ -91,6 +118,13 @@ app.use('/api/v1/orders', ordersRouter);
 app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/admin', adminRouter);
 app.use('/api/v1/search', searchRouter);
+app.use('/api/v1/students', studentsRouter);
+app.use('/api/v1/connections', connectionsRouter);
+app.use('/api/v1/club-head', clubHeadRouter);
+app.use('/api/v1/tasks', dailyTasksRouter);
+app.use('/api/v1/leetcode', leetCodeRouter);
+app.use('/api/v1/gita', dailyQuotesRouter);
+app.use('/api/v1/dashboard', dashboardRouter);
 
 // Backwards-compatible legacy route aliases
 app.use('/api/auth', authRouter);
@@ -102,7 +136,7 @@ app.use('/api', (req, res) => {
 });
 
 // Centralized error handler
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   console.error('[Server Error]', err.stack || err.message);
   res.status(err.status || 500).json({
     error: err.message || 'Internal server error occurred.',

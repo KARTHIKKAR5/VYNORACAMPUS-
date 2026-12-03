@@ -6,6 +6,7 @@ const MessageSchema = new mongoose.Schema(
     senderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     senderName: { type: String, required: true },
     body: { type: String, required: true, trim: true },
+    clientKey: { type: String, trim: true, index: true, sparse: true },
     readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }]
   },
   { timestamps: true }

@@ -55,7 +55,11 @@ import {
   servicesApi,
   eventsApi,
   reportsApi,
-  searchApi
+  searchApi,
+  dashboardApi,
+  taskApi,
+  leetCodeApi,
+  gitaApi
 } from './services/api';
 import { getSocket } from './services/socket';
 
@@ -615,7 +619,7 @@ export default function App({
 
         {/* Side bottom links */}
         <div className="side-bottom">
-          {(student?.role === 'ADMIN' || student?.role === 'SUPER_ADMIN') && (
+          {student?.role === 'ADMIN' && (
             <button
               onClick={() => go('Admin')}
               style={{
@@ -814,7 +818,7 @@ export default function App({
 
         {view === 'Admin' && (
           <div className="page" style={{ maxWidth: 1140, margin: 'auto', padding: '36px 32px 70px' }}>
-            {student?.role === 'ADMIN' || student?.role === 'SUPER_ADMIN' ? (
+            {student?.role === 'ADMIN' ? (
               <AdminDashboard onExit={() => go('Home')} />
             ) : (
               <div style={{ textAlign: 'center', padding: '60px 20px', background: '#faf9f4', border: '1px solid var(--line)', borderRadius: 8 }}>
@@ -1013,6 +1017,56 @@ export default function App({
    ========================================================= */
 
 const Dashboard = ({ student, onView, onProject, onStudent, onAsk, projects, posts }: any) => {
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [taskTitle, setTaskTitle] = useState('');
+  const [leetcodeUsername, setLeetcodeUsername] = useState('');
+  const [personalLoading, setPersonalLoading] = useState(true);
+  const [personalError, setPersonalError] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([dashboardApi.get(), gitaApi.today()])
+      .then(([realDashboard, gita]) => {
+        if (mounted) setDashboard({ ...realDashboard, quote: gita.quote || realDashboard.quote });
+      })
+      .catch((error) => mounted && setPersonalError(error.message))
+      .finally(() => mounted && setPersonalLoading(false));
+    return () => { mounted = false; };
+  }, []);
+
+  const createTask = async () => {
+    if (!taskTitle.trim()) return;
+    try {
+      await taskApi.create({ title: taskTitle.trim(), category: 'Personal development', priority: 'Medium' });
+      setTaskTitle('');
+      const realDashboard = await dashboardApi.get();
+      setDashboard((previous: any) => ({ ...previous, ...realDashboard }));
+    } catch (error) {
+      setPersonalError((error as Error).message);
+    }
+  };
+
+  const toggleTask = async (task: any) => {
+    try {
+      await taskApi.update(task._id, { completed: !task.completed });
+      const realDashboard = await dashboardApi.get();
+      setDashboard((previous: any) => ({ ...previous, ...realDashboard }));
+    } catch (error) {
+      setPersonalError((error as Error).message);
+    }
+  };
+
+  const connectLeetCode = async () => {
+    if (!leetcodeUsername.trim()) return;
+    try {
+      await leetCodeApi.connect(leetcodeUsername.trim());
+      const realDashboard = await dashboardApi.get();
+      setLeetcodeUsername('');
+      setDashboard((previous: any) => ({ ...previous, ...realDashboard }));
+    } catch (error) {
+      setPersonalError((error as Error).message);
+    }
+  };
   const hour = new Date().getHours();
   const timeOfDay = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
   const firstName = student?.name ? student.name.trim().split(' ')[0] : 'Scholar';
@@ -1047,35 +1101,66 @@ const Dashboard = ({ student, onView, onProject, onStudent, onAsk, projects, pos
 
       <section className="attention">
         <div className="section-kicker">
-          <span>IN YOUR ORBIT</span>
-          <a onClick={() => onView('Clubs')}>
-            Clubs Directory <ChevronRight size={15} />
-          </a>
+          <span>YOUR DAY</span>
         </div>
-        <div className="orbit-item">
-          <span className="dot green" />
-          <div>
-            <b>GDSC & Robotics Guild active</b>
-            <p>3 official campus clubs recruiting new members</p>
-          </div>
-          <button onClick={() => onView('Clubs')}>View</button>
-        </div>
-        <div className="orbit-item">
-          <span className="dot orange" />
-          <div>
-            <b>Nexus Hackathon Registrations Open</b>
-            <p>Annual engineering challenge · Student Activity Centre</p>
-          </div>
-          <button onClick={() => onView('Events')}>Open</button>
-        </div>
-        <div className="orbit-item">
-          <span className="dot green" />
-          <div>
-            <b>Vynora Pulse Alert Automation</b>
-            <p>Direct WhatsApp alert automation for college opportunities</p>
-          </div>
-          <button onClick={() => onView('Products')}>Catalog</button>
-        </div>
+        {personalLoading ? <p>Loading your dashboard...</p> : personalError ? <p>{personalError}</p> : (
+          <>
+            {dashboard?.quote && (
+              <div className="orbit-item">
+                <span className="dot green" />
+                <div>
+                  <b>Bhagavad Gita · {dashboard.quote.chapter}.{dashboard.quote.verse}</b>
+                  <p>{dashboard.quote.translation}</p>
+                  <small>{dashboard.quote.reflection}</small>
+                </div>
+              </div>
+            )}
+            <div className="orbit-item">
+              <span className="dot orange" />
+              <div>
+                <b>Daily tasks · {dashboard?.tasks?.completionPercentage || 0}% complete</b>
+                <p>{dashboard?.tasks?.pending || 0} pending · {dashboard?.tasks?.overdue || 0} overdue</p>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Add a task" style={{ minWidth: 140 }} />
+                <button onClick={createTask}>Add</button>
+              </div>
+            </div>
+            {(dashboard?.tasks?.items || []).slice(0, 5).map((task: any) => (
+              <div className="orbit-item" key={task._id}>
+                <input type="checkbox" checked={task.completed} onChange={() => toggleTask(task)} />
+                <div>
+                  <b style={{ textDecoration: task.completed ? 'line-through' : 'none' }}>{task.title}</b>
+                  <p>{task.priority} · {task.category}</p>
+                </div>
+              </div>
+            ))}
+            {!(dashboard?.tasks?.items || []).length && <p>No tasks added yet.</p>}
+            <div className="orbit-item">
+              <span className="dot green" />
+              <div>
+                <b>LeetCode</b>
+                <p>{dashboard?.leetcode
+                  ? `${dashboard.leetcode.username} · ${dashboard.leetcode.totalSolved ?? 'Unavailable'} solved`
+                  : 'No LeetCode profile connected.'}</p>
+              </div>
+              {!dashboard?.leetcode && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input value={leetcodeUsername} onChange={(event) => setLeetcodeUsername(event.target.value)} placeholder="Username or profile URL" />
+                  <button onClick={connectLeetCode}>Connect</button>
+                </div>
+              )}
+            </div>
+            <div className="orbit-item">
+              <span className="dot orange" />
+              <div>
+                <b>Connection activity</b>
+                <p>{dashboard?.connectionRequests?.length ? `${dashboard.connectionRequests.length} pending request(s)` : 'No pending connection requests.'}</p>
+              </div>
+              <button onClick={() => onView('Network')}>Network</button>
+            </div>
+          </>
+        )}
       </section>
     </div>
 
@@ -2622,7 +2707,7 @@ const CommandPalette = ({ close, go, onTimetable, studentRole }: any) => {
     ['Products', 'Browse Vynora campus products & Vynora Pulse']
   ];
 
-  if (studentRole === 'ADMIN' || studentRole === 'SUPER_ADMIN') {
+  if (studentRole === 'ADMIN') {
     actions.push(['Admin', 'Admin Command Center (Manage users, clubs, reports)']);
   }
 

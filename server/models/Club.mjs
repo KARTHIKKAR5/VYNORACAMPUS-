@@ -12,7 +12,7 @@ const ClubSchema = new mongoose.Schema(
     facultyCoordinator: { type: String, default: 'Faculty Advisor' },
     status: {
       type: String,
-      enum: ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'],
+      enum: ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED', 'ARCHIVED'],
       default: 'APPROVED',
       index: true
     },

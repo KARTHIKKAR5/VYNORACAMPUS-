@@ -15,35 +15,20 @@ import { Timetable } from '../models/Timetable.mjs';
 import { Conversation } from '../models/Conversation.mjs';
 import { Message } from '../models/Message.mjs';
 import { Notification } from '../models/Notification.mjs';
+import { DailyQuote } from '../models/DailyQuote.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export async function seedDatabase() {
+  if (process.env.NODE_ENV === 'production') {
+    console.info('[Seed] Production seeding disabled');
+    return;
+  }
   await connectDB();
   console.info('[Seed] Checking database collections...');
 
   // 1. Seed Users
-  let admin = await User.findOne({ email: 'admin@vynora.edu' });
-  if (!admin) {
-    admin = await User.create({
-      name: 'Dr. V. Raman',
-      email: 'admin@vynora.edu',
-      passwordHash: User.hashPassword('AdminPass123!'),
-      role: 'ADMIN',
-      isVerified: true,
-      avatarColor: '#153b33',
-      academicProfile: {
-        university: 'SR University',
-        department: 'Academic Administration',
-        degree: 'Faculty / Administration',
-        year: 'Dean Office'
-      },
-      skills: ['Academic Administration', 'Governance', 'Campus Policy'],
-      interest: 'Digital campus operational infrastructure',
-      bio: 'Administrator for Vynora Campus platform and academic governance.'
-    });
-    console.info('[Seed] Initialized administrator profile (admin@vynora.edu).');
-  }
+  // Privileged accounts are never created from application seeds.
 
   let aarav = await User.findOne({ email: 'aarav.mehta@sru.edu.in' });
   if (!aarav) {
@@ -53,6 +38,7 @@ export async function seedDatabase() {
       passwordHash: User.hashPassword('StudentPass123!'),
       role: 'STUDENT',
       isVerified: true,
+      universityEmailVerified: true,
       avatarColor: '#c3e1d2',
       academicProfile: {
         university: 'SR University',
@@ -78,6 +64,7 @@ export async function seedDatabase() {
       passwordHash: User.hashPassword('StudentPass123!'),
       role: 'CLUB_HEAD',
       isVerified: true,
+      universityEmailVerified: true,
       avatarColor: '#e6c7a8',
       academicProfile: {
         university: 'SR University',
@@ -103,6 +90,7 @@ export async function seedDatabase() {
       passwordHash: User.hashPassword('StudentPass123!'),
       role: 'STUDENT',
       isVerified: true,
+      universityEmailVerified: true,
       avatarColor: '#c9d8f1',
       academicProfile: {
         university: 'SR University',
@@ -127,6 +115,7 @@ export async function seedDatabase() {
       passwordHash: User.hashPassword('StudentPass123!'),
       role: 'STUDENT',
       isVerified: true,
+      universityEmailVerified: true,
       avatarColor: '#dfc6e6',
       academicProfile: {
         university: 'SR University',
@@ -149,8 +138,9 @@ export async function seedDatabase() {
       name: 'Dr. Ramesh Babu A',
       email: 'dr.ramesh@sru.edu.in',
       passwordHash: User.hashPassword('FacultyPass123!'),
-      role: 'FACULTY',
+      role: 'STUDENT',
       isVerified: true,
+      universityEmailVerified: true,
       avatarColor: '#176b5a',
       academicProfile: {
         university: 'SR University',
@@ -218,7 +208,7 @@ export async function seedDatabase() {
       {
         title: 'SR University Mid-Semester Examination Schedule Published',
         body: 'The official schedule for Mid-Semester examinations (October 2026) is now published. Please review your respective batch course codes and report room conflicts immediately to the Controller of Examinations.',
-        authorId: admin._id,
+        authorId: faculty._id,
         authorName: 'Dr. V. Raman',
         category: 'IMPORTANT_NOTICE',
         priority: 'URGENT',
@@ -292,7 +282,7 @@ export async function seedDatabase() {
       {
         title: 'Google STEP Internship Briefing',
         description: 'Comprehensive breakdown of eligibility, technical interview preparation, and resume requirements for Google STEP 2026-27.',
-        organizerId: admin._id,
+        organizerId: faculty._id,
         venue: 'Auditorium 2 & Online Stream',
         startTime: new Date(Date.now() + 4 * 24 * 3600 * 1000),
         endTime: new Date(Date.now() + 4 * 24 * 3600 * 1000 + 7200 * 1000),
@@ -547,6 +537,51 @@ export async function seedDatabase() {
   }
 
   // 11. Notifications initialized clean without mock notices
+  const quoteCount = await DailyQuote.countDocuments();
+  if (quoteCount === 0) {
+    await DailyQuote.insertMany([
+      {
+        chapter: 2,
+        verse: '47',
+        translation: 'You have a right to perform your prescribed duties, but not to the fruits of action.',
+        reflection: 'For B.Tech students, give full attention to studying and building skills without letting outcomes alone control your effort.',
+        themes: ['focus', 'discipline', 'exam preparation'],
+        sourceName: 'Bhagavad Gita 2.47'
+      },
+      {
+        chapter: 2,
+        verse: '48',
+        translation: 'Remain steadfast in yoga while performing actions, abandoning attachment and remaining balanced in success and failure.',
+        reflection: 'Keep a stable response to test scores, interviews, and competitive programming results.',
+        themes: ['consistency', 'failure', 'self-control'],
+        sourceName: 'Bhagavad Gita 2.48'
+      },
+      {
+        chapter: 6,
+        verse: '5',
+        translation: 'One should uplift oneself by one’s own efforts and not degrade oneself.',
+        reflection: 'Use today as an opportunity to take responsibility for learning rather than waiting for motivation.',
+        themes: ['hard work', 'personal development', 'discipline'],
+        sourceName: 'Bhagavad Gita 6.5'
+      },
+      {
+        chapter: 18,
+        verse: '47',
+        translation: 'It is better to perform one’s own duty imperfectly than to perform another’s duty perfectly.',
+        reflection: 'Build your own strengths and authentic projects instead of copying someone else’s career path.',
+        themes: ['learning', 'career growth', 'self-control'],
+        sourceName: 'Bhagavad Gita 18.47'
+      },
+      {
+        chapter: 3,
+        verse: '8',
+        translation: 'Perform the prescribed duty, for action is better than inaction.',
+        reflection: 'Small consistent study, practice, and project sessions are more useful than waiting for perfect conditions.',
+        themes: ['consistency', 'competitive programming', 'hard work'],
+        sourceName: 'Bhagavad Gita 3.8'
+      }
+    ]);
+  }
 
   console.info('[Seed] Seed script finished successfully!');
 }

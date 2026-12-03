@@ -11,7 +11,7 @@ router.get('/', authenticate, async (req, res) => {
   try {
     const products = await Product.find({ status: 'ACTIVE' }).sort({ isExternal: -1, price: 1 });
     return res.json({ products });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch products catalog.' });
   }
 });
@@ -22,13 +22,13 @@ router.get('/:slug', authenticate, async (req, res) => {
     const product = await Product.findOne({ slug: req.params.slug, status: 'ACTIVE' });
     if (!product) return res.status(404).json({ error: 'Product not found.' });
     return res.json({ product });
-  } catch (error) {
+  } catch {
     return res.status(404).json({ error: 'Product not found.' });
   }
 });
 
 // POST /api/v1/products - Admin create product
-router.post('/', requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+router.post('/', requireAuth, requireRole('ADMIN'), async (req, res) => {
   try {
     const { name, tagline, description, features, price, currency, billingInterval, isFree, isExternal, externalUrl, badge } = req.body;
     if (!name?.trim() || !description?.trim()) {
@@ -68,7 +68,7 @@ router.post('/', requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'), async (req, r
 });
 
 // PATCH /api/v1/products/:id - Admin update product
-router.patch('/:id', requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+router.patch('/:id', requireAuth, requireRole('ADMIN'), async (req, res) => {
   try {
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ error: 'Product not found.' });

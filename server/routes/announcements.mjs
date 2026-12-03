@@ -24,7 +24,7 @@ router.get('/', authenticate, async (req, res) => {
       .limit(Number(limit));
 
     return res.json({ announcements });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch announcements.' });
   }
 });
@@ -43,7 +43,7 @@ router.post('/', requireAuth, async (req, res) => {
       if (!club) return res.status(404).json({ error: 'Club not found.' });
 
       const isClubHead = club.clubHeadId && club.clubHeadId.equals(req.user._id);
-      const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+      const isAdmin = req.user.role === 'ADMIN';
       if (!isClubHead && !isAdmin) {
         return res.status(403).json({ error: 'Only authorized club heads or administrators can publish club announcements.' });
       }
@@ -51,7 +51,7 @@ router.post('/', requireAuth, async (req, res) => {
     }
 
     const officialFlag = Boolean(isOfficial);
-    if (officialFlag && !['ADMIN', 'SUPER_ADMIN', 'FACULTY'].includes(req.user.role)) {
+    if (officialFlag && req.user.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only faculty and administrators can publish official college announcements.' });
     }
 
@@ -128,7 +128,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
     if (!announcement) return res.status(404).json({ error: 'Announcement not found.' });
 
     const isAuthor = announcement.authorId.equals(req.user._id);
-    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    const isAdmin = req.user.role === 'ADMIN';
     if (!isAuthor && !isAdmin) {
       return res.status(403).json({ error: 'You are not authorized to delete this announcement.' });
     }
@@ -144,7 +144,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
     });
 
     return res.json({ success: true, message: 'Announcement deleted.' });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to delete announcement.' });
   }
 });

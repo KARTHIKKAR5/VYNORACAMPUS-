@@ -31,7 +31,7 @@ router.get('/', authenticate, async (req, res) => {
       .sort({ membersCount: -1 });
 
     return res.json({ clubs });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch clubs.' });
   }
 });
@@ -53,7 +53,7 @@ router.get('/:id', authenticate, async (req, res) => {
     ]);
 
     return res.json({ club, announcements, events, isMember: Boolean(isMember) });
-  } catch (error) {
+  } catch {
     return res.status(404).json({ error: 'Club not found.' });
   }
 });
@@ -72,7 +72,7 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'A club with this name or slug already exists.' });
     }
 
-    const isAutoApprove = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    const isAutoApprove = req.user.role === 'ADMIN';
 
     const club = await Club.create({
       name: name.trim(),
@@ -118,7 +118,6 @@ router.patch('/:id', requireAuth, async (req, res) => {
 
     const isAuthorized =
       req.user.role === 'ADMIN' ||
-      req.user.role === 'SUPER_ADMIN' ||
       (club.clubHeadId && club.clubHeadId.equals(req.user._id));
 
     if (!isAuthorized) {
@@ -185,7 +184,7 @@ router.delete('/:id/leave', requireAuth, async (req, res) => {
     }
 
     return res.json({ success: true, message: `You have left ${club.name}.` });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to leave club.' });
   }
 });

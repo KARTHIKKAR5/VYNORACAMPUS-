@@ -19,7 +19,7 @@ const EventSchema = new mongoose.Schema(
     poster: { type: String },
     status: {
       type: String,
-      enum: ['PUBLISHED', 'DRAFT', 'CANCELLED'],
+      enum: ['PUBLISHED', 'DRAFT', 'CANCELLED', 'REMOVED'],
       default: 'PUBLISHED',
       index: true
     }

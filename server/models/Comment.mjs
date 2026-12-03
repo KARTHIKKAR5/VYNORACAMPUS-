@@ -6,6 +6,7 @@ const CommentSchema = new mongoose.Schema(
     authorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     authorName: { type: String, required: true },
     body: { type: String, required: true },
+    parentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Comment', default: null, index: true },
     status: { type: String, enum: ['ACTIVE', 'REMOVED'], default: 'ACTIVE' }
   },
   { timestamps: true }

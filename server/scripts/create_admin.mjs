@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { User } from '../models/User.mjs';
+import { AdminBootstrap } from '../models/AdminBootstrap.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -10,7 +11,7 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 async function provisionAdmin() {
   const args = process.argv.slice(2);
-  let email = 'admin@vynora.edu';
+  let email = '';
   let password = '';
   let name = 'Platform Administrator';
 
@@ -18,6 +19,11 @@ async function provisionAdmin() {
     if (args[i] === '--email' && args[i + 1]) email = args[++i];
     if (args[i] === '--password' && args[i + 1]) password = args[++i];
     if (args[i] === '--name' && args[i + 1]) name = args[++i];
+  }
+
+  if (!email) {
+    console.error('Usage: node server/scripts/create_admin.mjs --email <admin_email> --password <strong_password> [--name <admin_name>]');
+    process.exit(1);
   }
 
   if (!password || password.length < 8) {
@@ -34,6 +40,11 @@ async function provisionAdmin() {
 
   await mongoose.connect(uri);
   const cleanEmail = email.trim().toLowerCase();
+  let bootstrap = await AdminBootstrap.findOne({ email: cleanEmail });
+  if (!bootstrap) {
+    await AdminBootstrap.create({ email: cleanEmail });
+    bootstrap = await AdminBootstrap.findOne({ email: cleanEmail });
+  }
 
   let admin = await User.findOne({ email: cleanEmail });
   if (admin) {
@@ -64,6 +75,11 @@ async function provisionAdmin() {
       bio: 'Administrator for Vynora Campus platform and academic governance.'
     });
     console.info(`[Admin Provisioning] New administrator provisioned: ${cleanEmail}`);
+  }
+  if (bootstrap) {
+    bootstrap.completedAt = new Date();
+    bootstrap.completedBy = admin._id;
+    await bootstrap.save();
   }
 
   await mongoose.disconnect();

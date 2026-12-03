@@ -7,6 +7,7 @@ import AuthPage from './features/auth/AuthPage';
 import AdminLoginPage from './features/admin/AdminLoginPage';
 import AdminDashboard from './features/admin/AdminDashboard';
 import ProfileCompletionModal from './features/auth/ProfileCompletionModal';
+import ClubHeadDashboard from './features/clubs/ClubHeadDashboard';
 import { authApi } from './services/api';
 import { ShieldAlert, ArrowLeft, Lock } from 'lucide-react';
 
@@ -20,6 +21,18 @@ function getActivePath() {
   if (path === '/admin' || hash === 'admin') {
     return 'admin';
   }
+  if (path === '/club-head' || hash === 'club-head') {
+    return 'club-head';
+  }
+  if (path === '/club-head/activate' || hash.startsWith('club-head/activate')) {
+    return 'club-head-activate';
+  }
+  if (path === '/verify-email' || hash.startsWith('verify-email')) {
+    return 'verify-email';
+  }
+  if (path === '/reset-password' || hash.startsWith('reset-password')) {
+    return 'reset-password';
+  }
   if (hash === 'timetable' || path === '/timetable') {
     return 'timetable';
   }
@@ -30,6 +43,97 @@ function getActivePath() {
     return 'register';
   }
   return 'home';
+}
+
+function EmailVerificationPage() {
+  const [message, setMessage] = useState('Verifying...');
+  useEffect(() => {
+    const token = new URLSearchParams(location.search).get('token') || '';
+    if (!token) {
+      setMessage('Verification token is missing.');
+      return;
+    }
+    authApi.verifyEmail(token)
+      .then((result) => setMessage(result.message))
+      .catch((error) => setMessage((error as Error).message));
+  }, []);
+  return (
+    <main className="boot-screen" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <div style={{ maxWidth: 420, border: '1px solid var(--line)', padding: 24, borderRadius: 8, background: '#faf9f4', textAlign: 'center' }}>
+        <p className="eyebrow">VYNORA EMAIL VERIFICATION</p>
+        <h1>{message}</h1>
+        <button className="primary" onClick={() => location.assign('/login')}>Continue to sign in</button>
+      </div>
+    </main>
+  );
+}
+
+function PasswordResetPage() {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(false);
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPending(true);
+    setMessage('');
+    try {
+      const token = new URLSearchParams(location.search).get('token') || '';
+      const result = await authApi.resetPassword(token, password, confirm);
+      setMessage(result.message);
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <main className="boot-screen" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <form onSubmit={handleSubmit} style={{ width: 'min(420px,100%)', display: 'grid', gap: 12, border: '1px solid var(--line)', padding: 24, borderRadius: 8, background: '#faf9f4' }}>
+        <p className="eyebrow">VYNORA ACCOUNT SECURITY</p>
+        <h1>Reset password</h1>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" />
+        <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Confirm password" />
+        {message && <p>{message}</p>}
+        <button className="primary" disabled={pending}>Reset password</button>
+      </form>
+    </main>
+  );
+}
+
+function ClubHeadActivation({ onActivated }: { onActivated: (student: any) => void }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token) return setError('Invitation token is missing.');
+    if (password.length < 10 || password !== confirm) return setError('Use matching passwords with at least 10 characters.');
+    setPending(true);
+    setError('');
+    try {
+      const result = await authApi.activateClubHead(token, password);
+      onActivated(result.student);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <main className="boot-screen" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+      <form onSubmit={submit} style={{ width: 'min(420px,100%)', display: 'grid', gap: 12, border: '1px solid var(--line)', padding: 24, borderRadius: 8, background: '#faf9f4' }}>
+        <p className="eyebrow">VYNORA CLUB HEAD INVITATION</p>
+        <h1>Create your password</h1>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
+        <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Confirm password" />
+        {error && <p style={{ color: '#a83f35' }}>{error}</p>}
+        <button className="primary" disabled={pending}>Activate account</button>
+      </form>
+    </main>
+  );
 }
 
 function Root() {
@@ -138,7 +242,7 @@ function Root() {
 
   // 3. Protected Administrator Console (/admin)
   if (route === 'admin') {
-    const isAdmin = student?.role === 'ADMIN' || student?.role === 'SUPER_ADMIN';
+    const isAdmin = student?.role === 'ADMIN';
 
     if (!isAdmin) {
       return (
@@ -267,7 +371,28 @@ function Root() {
     return <AdminDashboard onExit={() => navigateTo('/')} />;
   }
 
-  // 4. Timetable Screen
+  // 4. Email verification and password reset
+  if (route === 'verify-email') return <EmailVerificationPage />;
+  if (route === 'reset-password') return <PasswordResetPage />;
+
+  // 5. Club Head Invitation Activation
+  if (route === 'club-head-activate') {
+    return <ClubHeadActivation onActivated={(authenticatedStudent) => {
+      setStudent(authenticatedStudent);
+      navigateTo('/club-head');
+    }} />;
+  }
+
+  // 5. Club Head Dashboard
+  if (route === 'club-head') {
+    if (student?.role !== 'CLUB_HEAD') {
+      navigateTo('/');
+      return null;
+    }
+    return <ClubHeadDashboard student={student} onLogout={handleLogout} />;
+  }
+
+  // 5. Timetable Screen
   if (route === 'timetable') {
     return <TimetablePage student={student} onStudentChange={setStudent} />;
   }
@@ -298,6 +423,9 @@ function Root() {
   }
 
   // Authenticated Student Workspace
+  if (student.role === 'CLUB_HEAD' && route === 'home') {
+    return <ClubHeadDashboard student={student} onLogout={handleLogout} />;
+  }
   return (
     <>
       <App

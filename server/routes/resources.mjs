@@ -25,7 +25,7 @@ router.get('/', authenticate, async (req, res) => {
 
     const resources = await Resource.find(filter).sort({ createdAt: -1 });
     return res.json({ resources });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ error: 'Unable to fetch resources.' });
   }
 });
@@ -78,7 +78,7 @@ router.post('/:id/download', authenticate, async (req, res) => {
     );
     if (!resource) return res.status(404).json({ error: 'Resource not found.' });
     return res.json({ resource, downloadUrl: resource.fileData || resource.url });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to track download.' });
   }
 });
@@ -90,7 +90,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
     if (!resource) return res.status(404).json({ error: 'Resource not found.' });
 
     const isAuthor = resource.authorId && resource.authorId.equals(req.user._id);
-    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    const isAdmin = req.user.role === 'ADMIN';
 
     if (!isAuthor && !isAdmin) {
       return res.status(403).json({ error: 'You are not authorized to delete this resource.' });
@@ -98,7 +98,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
 
     await Resource.findByIdAndDelete(req.params.id);
     return res.json({ success: true, message: 'Resource removed.' });
-  } catch (error) {
+  } catch {
     return res.status(400).json({ error: 'Unable to delete resource.' });
   }
 });
